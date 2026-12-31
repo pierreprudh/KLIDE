@@ -3602,16 +3602,10 @@ export function AiPanel({
   // nothing in Focus, where the panel fills its host.
   const canvasRef = useRef<HTMLDivElement>(null);
   const [canvasWidth, setCanvasWidth] = useState(0);
-  const [toolsInCanvas, setToolsInCanvas] = useState(false);
   useEffect(() => {
     const el = canvasRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const report = () => {
-      const width = el.getBoundingClientRect().width;
-      setCanvasWidth(Math.round(width));
-      // A conversation that has the card to itself puts its buttons above it.
-      setToolsInCanvas(width < (el.closest(".klide-focus-main")?.clientWidth ?? 0) - 20);
-    };
+    const report = () => setCanvasWidth(Math.round(el.getBoundingClientRect().width));
     report();
     const observer = new ResizeObserver(report);
     observer.observe(el);
@@ -3721,7 +3715,7 @@ export function AiPanel({
     visualUp: latestVisuals !== null,
     observerUp,
     missionUp: missionPresent,
-    controls: toolsInCanvas ? Number(columnHolds.length > 0) + Number(previewMark) : 0,
+    controls: Number(columnHolds.length > 0) + Number(previewMark),
     over: wasOver.current,
     hidden: columnFold.folded,
     canvasWidth,
@@ -3747,7 +3741,7 @@ export function AiPanel({
   // top edge; the bottom padding grows by the same amount so a transcript
   // scrolled to its end still shows its last line in full above the fade.
   const focusFade = variant === "focus" ? 40 : 0;
-  // The same at the top, where a split's half keeps its own buttons.
+  // The same at the top, under the buttons in the corner.
   const focusBand = variant === "focus" && column.band ? CONTROL_BAND : 0;
   const transcriptMask = focusFade && !delegateSession
     ? `linear-gradient(to bottom, ${focusBand ? `transparent ${focusBand}px, black ${focusBand + 24}px` : "black"}, black calc(100% - ${focusFade}px), transparent)`
@@ -5371,9 +5365,7 @@ export function AiPanel({
           does not exist. */}
       {variant === "focus" && canvasWidth > 0 && (
         <SidePanelTools
-          from={conversationRef}
-          inCanvas={toolsInCanvas}
-          besidePreview={covered}
+          covered={covered}
           holds={columnHolds}
           open={sidePanelShown}
           onToggle={toggleSidePanel}
@@ -5389,29 +5381,16 @@ export function AiPanel({
           data-folded={column.planFolded || undefined}
           style={{
             position: "absolute",
-            top: (toolsInCanvas ? 34 : 0) + (wasOver.current ? 8 : 14),
-            // 18px from the edge, less the 12px the column keeps for shadows.
-            right: covered + (wasOver.current ? 12 : 6),
+            top: 42,
+            right: covered + 14,
             zIndex: 6,
             width: column.width,
             display: "flex",
             flexDirection: "column",
-            gap: wasOver.current ? 0 : 10,
-            // A short window cannot fit a long plan, a result and a question
-            // at once, and the question is the one that must stay reachable
-            // — it holds the run. So the column spans the side and scrolls
-            // inside it: a wheel over any card bubbles to this scroller even
-            // though the column itself takes no hits. The height is definite
-            // rather than a cap, so a card that opens (the result) can claim
-            // the space the others are not using instead of standing as a
-            // block of its own; the others keep their natural size, since a
-            // flex item does not shrink below its content.
-            bottom: wasOver.current ? undefined : 0,
+            // As tall as what it holds, up to the canvas: then it scrolls, and
+            // the result gives way before the others do.
             overflowY: "auto",
             overscrollBehavior: "contain",
-            // The column is only geometry; each card takes its own clicks
-            // back so the conversation stays reachable around them.
-            pointerEvents: wasOver.current ? "auto" : "none",
           }}
         >
           {(

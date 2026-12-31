@@ -1,120 +1,124 @@
-/* The Focus canvas' right-hand column: one surface, one header, one motion for
-   every card in it (plan, Mission, GitHub, result, drawings) and for the marks
-   they fold to. A card brings its content; what makes it a card is here. */
+/* The Focus conversation's side panel: what it is made of and how it moves. A
+   section (plan, Mission, GitHub, result, drawings) brings its content. */
 
-/* The column scrolls, so it clips: the padding is room for the cards' shadow. */
+/* One sheet, whatever it holds, beside the text or over it: every section keeps
+   its mark in the first column and its words in the second, and only a fine
+   line, short of the edges, stands between two of them. */
 .klide-island-column {
-  box-sizing: content-box;
-  padding: 2px 12px 20px;
-}
-
-.klide-island-surface {
-  border: var(--hairline-composer);
+  --sheet-pad: 16px;
+  --sheet-text: 44px;
+  box-sizing: border-box;
+  max-height: calc(100% - 60px);
   border-radius: var(--radius-xl);
-  background: var(--composer-glass);
-  backdrop-filter: var(--composer-blur);
-  -webkit-backdrop-filter: var(--composer-blur);
+  background: var(--bg-float);
   /* The message box's own lift, a step quieter: same material, same light. */
   box-shadow:
+    0 0 0 var(--line-w) var(--panel-border),
     0 1px 2px rgba(28, 28, 28, 0.04),
     0 6px 16px -8px rgba(28, 28, 28, 0.08);
 }
+/* No room beside the text: the same sheet, floating over it. */
+.klide-island-column[data-over] {
+  max-height: calc(100% - 150px);
+  box-shadow: 0 0 0 var(--line-w) var(--panel-border), var(--panel-shadow);
+}
+.klide-island-surface {
+  position: relative;
+  /* The first line falls outside the sheet, which clips it. */
+  margin-top: calc(-1 * var(--line-w));
+  padding-bottom: 6px !important;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent !important;
+}
+.klide-island-surface::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: var(--sheet-pad);
+  right: var(--sheet-pad);
+  border-top: var(--hairline);
+  pointer-events: none;
+}
+.klide-island-column .github-observer-sidebar-slot { gap: 0; }
 
-/* The panel's button, and the app preview's, level with the tabs. */
+/* A section: its name, and what it counts at the far end. */
+.klide-island-column .klide-result-island-header,
+.klide-island-column .github-observer-sidebar .github-observer-identity { min-height: 42px; gap: 12px; padding: 0 var(--sheet-pad); border-bottom: 0; }
+.klide-island-column .klide-result-island-header > svg:first-child { width: 16px; flex-shrink: 0; }
+.klide-island-column .klide-sheet-mark { display: grid; place-items: center; width: 16px; flex-shrink: 0; color: var(--fg-subtle); }
+/* Figures are words here, not code. */
+.klide-island-column .klide-todo-island { --font-mono: var(--font-ui); --klide-todo-ground: var(--bg-float); scale: none; }
+.klide-island-column .klide-result-island .klide-result-stat,
+.klide-island-column .klide-result-meta,
+.klide-island-column .klide-result-island .klide-result-fold-meta { font-family: var(--font-ui) !important; font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.klide-island-column .github-observer-sidebar .github-observer-content { min-height: 0; padding: 0 var(--sheet-pad); }
+.klide-island-column .github-observer-sidebar .github-observer-stop { background: var(--bg-float); }
+/* What a section offers starts where its words do. */
+.klide-island-column .github-observer-sidebar .github-observer-actions,
+.klide-island-column .klide-result-island .klide-result-footer { justify-content: flex-start; gap: 16px; padding: 6px var(--sheet-pad) 8px var(--sheet-text); }
+.klide-island-column .github-observer-sidebar .github-observer-action,
+.klide-island-column .klide-result-island .klide-result-footer button { padding: 2px 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle); }
+.klide-island-column .github-observer-sidebar .github-observer-action:hover,
+.klide-island-column .klide-result-island .klide-result-footer button:hover { color: var(--fg-strong); }
+
+/* A file on one line: its name in the text's ink, its folder a step behind.
+   What was added and removed is the only colour. */
+.klide-island-column .klide-result-island .klide-result-body { padding: 0 8px 0 36px; }
+.klide-island-column .klide-result-island .klide-result-change,
+.klide-island-column .klide-result-island .klide-result-commands .klide-result-fold-summary { min-height: 28px; padding: 0 8px; align-items: center; border-radius: var(--radius-lg); font-size: 13px; }
+.klide-island-column .klide-result-change > :first-child { display: flex; align-items: baseline; gap: 8px; }
+.klide-island-column .klide-file-row-name { flex-shrink: 0; max-width: 100%; color: var(--fg) !important; }
+.klide-island-column .klide-changed-file-folder { padding-left: 0; }
+.klide-island-column .klide-result-island .klide-visual-island-panel { padding: 0 var(--sheet-pad) 10px; }
+.klide-island-column .klide-result-island-rule { display: none; }
+
+/* The panel's button, and the app preview's, in the conversation's corner. */
 .klide-side-tools {
   position: absolute;
-  z-index: 3;
-  top: calc(var(--tab-band-h) - 36px);
-  right: calc(var(--preview-gutter, 0px) + 14px);
+  z-index: 6;
+  top: 8px;
+  right: 14px;
   display: flex;
   gap: 2px;
-  transition: right 0s;
 }
-[data-preview-glide] .klide-side-tools { transition: right var(--rail-fold) var(--rail-fold-ease); }
-.klide-side-tools[data-in-canvas] { z-index: 6; top: 6px; right: 12px; }
-/* The half a split added has its own × in that corner. */
-.klide-focus-split-pane:has(> .klide-focus-split-close) .klide-side-tools[data-in-canvas] { right: 40px; }
-.klide-side-tools .klide-ws-icon:hover { color: var(--fg-strong); }
+.klide-side-tools .klide-ws-icon:hover,
 .klide-side-tools .klide-ws-icon[aria-expanded="true"] { color: var(--fg-strong); }
 .klide-side-tools .klide-preview-mark[data-shown] { width: 28px; height: 28px; }
-.klide-focus-shell[data-style="workspace"] > .klide-ws-strip { margin-right: calc(var(--preview-gutter, 0px) + var(--side-tools, 0px)); }
+/* The half a split added has its own × in that corner. */
+.klide-focus-split-pane:has(> .klide-focus-split-close) .klide-side-tools { right: 40px; }
+/* Under the side question's band, when there is one. */
+.klide-btw-bar ~ :is(.klide-side-tools, .klide-island-column) { margin-top: 40px; }
 /* A failed check waits behind a closed panel: its button says so. */
-.klide-focus-shell:has(.klide-island-column .klide-result-mark[data-attention="1"]) [data-side-panel-toggle] { color: var(--warning); }
+.klide-focus-ai-surface:has(.klide-island-column .klide-result-mark[data-attention="1"]) [data-side-panel-toggle] { color: var(--warning); }
 
 /* Folded, the panel is only its button. */
 .klide-island-column[data-folded] { display: none !important; }
 
-/* No room beside the text: the same cards as one pop-up over it, sections of a
-   single sheet rather than islands with the text showing between them. */
-.klide-island-column[data-over] {
-  box-sizing: border-box;
-  max-height: calc(100% - 140px);
-  padding: 0;
-  border-radius: var(--radius-xl);
-  background: var(--bg-float);
-  box-shadow: 0 0 0 var(--line-w) var(--panel-border), var(--panel-shadow);
+/* Motion. The conversation slides aside over 420ms and the sheet drops out of
+   its button once it is most of the way there; over the text there is nothing
+   to wait for. Closing is the same gesture backwards. */
+.klide-island-column {
   transform-origin: right top;
-  animation: klide-island-card-in 200ms var(--ease-soft);
+  animation: klide-island-card-in 320ms var(--ease-soft) 90ms backwards;
 }
-.klide-island-column[data-over][data-folding="cards"] {
+.klide-island-column[data-over] { animation: klide-island-card-in 200ms var(--ease-soft); }
+.klide-island-column[data-folding="cards"] {
   opacity: 0;
   transform: translateY(-6px) scale(0.97);
   transition: opacity 130ms var(--ease-out), transform 160ms var(--ease-soft);
 }
-.klide-island-column[data-over] .klide-island-card { animation: none; }
-.klide-island-column[data-over] .klide-island-surface {
-  /* The first one's line falls outside the sheet, which clips it. */
-  margin-top: calc(-1 * var(--line-w));
-  border: 0;
-  border-top: var(--line-w) solid var(--panel-border);
-  border-radius: 0;
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  box-shadow: none;
-}
-
-/* Motion. The conversation slides aside over 420ms; the cards rise out of the
-   corner once it is most of the way there, one after another down the column.
-   Closing is the same gesture backwards: the cards draw back into the corner
-   together, and only then do their marks grow out of it (useColumnFold.ts
-   holds the swap until the exit has played). */
-.klide-island-column > :nth-child(2) { --slot: 1; }
-.klide-island-column > :nth-child(3) { --slot: 2; }
-.klide-island-column > :nth-child(4) { --slot: 3; }
-.klide-island-column > :nth-child(5) { --slot: 4; }
-
-.klide-island-card,
-.klide-island-mark { transform-origin: right top; }
-
-.klide-island-card {
-  animation: klide-island-card-in 380ms var(--ease-soft) calc(90ms + var(--slot, 0) * 40ms) backwards;
-}
-.klide-island-mark {
-  /* The one nearest the corner first: the stack fans out of it. */
-  animation: klide-island-mark-in 280ms var(--ease-soft) calc((4 - var(--slot, 0)) * 28ms) backwards;
-}
-.klide-island-column[data-folding="cards"] .klide-island-card,
-.klide-island-card[data-leaving="true"] {
-  opacity: 0;
-  transform: translateY(-6px) scale(0.97);
-  transition: opacity 150ms var(--ease-out), transform 200ms var(--ease-soft);
-  pointer-events: none;
-}
-.klide-island-column[data-folding="marks"] .klide-island-mark,
-.klide-island-mark[data-leaving="true"] {
-  opacity: 0;
-  transform: scale(0.9);
-  transition: opacity 90ms var(--ease-out), transform 90ms var(--ease-soft);
-  pointer-events: none;
-}
+.klide-island-card { animation: klide-sheet-section-in 240ms var(--ease-out); }
+.klide-island-card[data-leaving="true"] { opacity: 0; transition: opacity 150ms var(--ease-out); pointer-events: none; }
 @keyframes klide-island-card-in {
   from { opacity: 0; transform: translateY(-6px) scale(0.97); }
 }
-@keyframes klide-island-mark-in {
-  from { opacity: 0; transform: translateX(10px) scale(0.9); }
+@keyframes klide-sheet-section-in {
+  from { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .klide-island-card, .klide-island-mark, .klide-island-column[data-over] { animation: none; transition: none !important; }
+  .klide-island-card, .klide-island-column { animation: none !important; transition: none !important; }
 }

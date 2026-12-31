@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { commandStatusSummary, completionDocumentCount, completionDocuments, hasCompletionReview, isCommandHistory, netFileChanges, type RunCompletion } from "../../agent/completion";
 import type { CheckpointEntry } from "../../agent/types";
-import { DiffStat, DiffView, diffFromContents, type DiffBlock } from "../diffView";
+import { DiffView, diffFromContents, type DiffBlock } from "../diffView";
 import { DocumentAppMark, stackedDocumentMarks } from "../../documentAppLogo";
 import { artifactActionLabel, artifactPreview } from "../../artifacts";
 import { ChevronIcon, CloseIcon, DocumentIcon, ReviewIcon, UndoIcon } from "../../icons";
@@ -406,10 +406,11 @@ export function CompletionCard({ completion, disabled, onReview, onOpenArtifact,
       <div className="klide-result-entry klide-island-card" data-variant="island" data-open="1">
         <section className="klide-result-island klide-island-surface" data-open="1" aria-label={title}>
           <div className="klide-result-island-header" title={spoken} data-attention={attention > 0 ? "1" : undefined}>
+            <span className="klide-sheet-mark">{documentCount > 0 && changed === 0 ? <DocumentIcon size={16} /> : <ReviewIcon size={16} />}</span>
             <span className="klide-result-island-title">{heading}</span>
             <span className="klide-result-island-spacer" />
             {recap && <span className="klide-result-meta">{recap}</span>}
-            {totals && <DiffStat additions={totals.add} deletions={totals.del} />}
+            {totals && <span className="klide-result-stat"><span className="klide-result-stat-add">+{totals.add}</span><span className="klide-result-stat-del">−{totals.del}</span></span>}
           </div>
           <div className="klide-result-island-panel" id={id}>
             <ResultEvidence completion={completion} disabled={disabled} onReview={onReview} diffs={islandDiffs}

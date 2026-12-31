@@ -1,15 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { SidebarIcon } from "../../icons";
 import { PreviewMark } from "../design/PreviewHost";
 
 type Props = {
-  /** The conversation these belong to; the shell around it holds the strip. */
-  from: RefObject<HTMLElement | null>;
-  /** One half of a split: the buttons stay in that half's corner. */
-  inCanvas: boolean;
   /** Classic style: how much of the canvas the app preview covers. */
-  besidePreview: number;
+  covered: number;
   /** What the panel holds, by name. Nothing: no button. */
   holds: string[];
   open: boolean;
@@ -17,22 +12,13 @@ type Props = {
   preview?: { shown: boolean; onOpen: () => void };
 };
 
-/** The side panel's one button, level with the tabs above the conversation:
- *  the panel folds into it and drops out of it, and the text never moves for
- *  it. The app preview's own button stands beside it. */
-export function SidePanelTools({ from, inCanvas, besidePreview, holds, open, onToggle, preview }: Props) {
-  const [shell, setShell] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => { setShell(from.current?.closest<HTMLElement>(".klide-focus-shell") ?? null); }, [from]);
-  const count = Number(holds.length > 0) + Number(!!preview?.shown);
-  // The tabs end where the buttons start.
-  useLayoutEffect(() => {
-    if (!shell || inCanvas || !count) return;
-    shell.style.setProperty("--side-tools", `${count * 30 + 6}px`);
-    return () => { shell.style.removeProperty("--side-tools"); };
-  }, [shell, inCanvas, count]);
+/** The side panel's one button, in the conversation's corner: the panel folds
+ *  into it and drops out of it. The app preview's own button stands beside it. */
+export function SidePanelTools({ covered, holds, open, onToggle, preview }: Props) {
   const list = holds.length > 1 ? `${holds.slice(0, -1).join(", ")} and ${holds[holds.length - 1]}` : holds[0];
-  const tools = (
-    <div className="klide-side-tools" data-in-canvas={inCanvas || undefined} style={besidePreview ? { marginRight: besidePreview } : undefined}>
+  return (
+    // A press keeps the caret in the message box.
+    <div className="klide-side-tools" style={covered ? { marginRight: covered } : undefined} onMouseDown={e => e.preventDefault()}>
       {preview && <PreviewMark shown={preview.shown} onOpen={preview.onOpen} />}
       {holds.length > 0 && (
         <button type="button" className="klide-ws-icon" data-side-panel-toggle aria-expanded={open}
@@ -42,7 +28,6 @@ export function SidePanelTools({ from, inCanvas, besidePreview, holds, open, onT
       )}
     </div>
   );
-  return inCanvas || !shell ? tools : createPortal(tools, shell);
 }
 
 /** A pop-up leaves when the reader goes elsewhere: a press outside it, Escape,

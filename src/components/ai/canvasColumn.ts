@@ -21,13 +21,12 @@ const PROSE_MIN = 560;
 /** The column's margins, left and right of it (18px each). */
 const COLUMN_MARGINS = 36;
 
-/** The column's own buttons (its toggle, and the app preview's). They stand in
- *  the tab strip; in a split each half keeps its own in its corner, and the
- *  text starts below them where it would reach them. */
+/** The column's own buttons (its toggle, and the app preview's) stand in the
+ *  canvas' corner; the text starts below them where it would reach them. */
 const CONTROL = 30;
 const CONTROL_ROOM = 12 + 16;
 const PROSE_WIDTH = 760;
-export const CONTROL_BAND = 34;
+export const CONTROL_BAND = 28;
 
 export type ColumnInput = {
   /** What the plan is showing (TodoStrip reports it). */
@@ -44,7 +43,7 @@ export type ColumnInput = {
   /** A conversation-owned GitHub observer remains reachable as chat scrolls. */
   observerUp?: boolean;
   missionUp?: boolean;
-  /** Buttons standing in this canvas' corner; 0 while the tab strip has them. */
+  /** Buttons standing in the corner. */
   controls?: number;
   /** No room beside the prose: the cards open over it, as a pop-up. */
   over?: boolean;

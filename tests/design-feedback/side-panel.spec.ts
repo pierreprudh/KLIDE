@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// The Focus conversation's side panel: one button by the tabs, cards beside the text or over it.
+// The Focus conversation's side panel: one button in its corner, one sheet beside the text or over it.
 const CARDS = ".klide-island-column .klide-island-card";
 const close = (page: Page) => page.getByRole("button", { name: "Close the side panel" }), open = (page: Page) => page.getByRole("button", { name: "Open the side panel" });
 

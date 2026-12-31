@@ -365,29 +365,27 @@ test("closing the preview gives the strip back its place", async ({ page }) => {
 
 const corner = (page: Page) => page.evaluate(() => {
   const box = (q: string) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r && { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }; };
-  return { mark: box(".klide-preview-mark > button")!, panel: box("[data-side-panel-toggle]")!, card: box(".klide-focus-main")!, strip: box(".klide-ws-strip")!, composer: box("textarea")! };
+  return { mark: box(".klide-preview-mark > button")!, panel: box("[data-side-panel-toggle]")!, card: box(".klide-focus-main")!, strip: box(".klide-ws-strip")!, composer: box("textarea")!, text: box("[data-conversation-message]")! };
 });
 
-test("the preview's button is above the conversation before it was ever opened", async ({ page }) => {
+test("the preview's button is in the conversation's corner before it was ever opened", async ({ page }) => {
   await page.goto("/preview/workspace-app.html?states=1&server=1");
   await page.locator(".klide-ws-tab > .klide-ws-run").first().click();
   await expect(mark(page)).toBeVisible();
   await expect(pane(page)).toHaveCount(0);
-  await expect.poll(async () => { const at = await corner(page); return Math.round(at.card.right - at.mark.right); }).toBe(6);
+  await expect.poll(async () => { const at = await corner(page); return [at.card.right - at.mark.right, at.mark.top - at.card.top].map(Math.round); }).toEqual([14, 8]);
   const at = await corner(page);
-  // Level with the tabs, which end before it. Nothing comes between them and their card.
-  expect(at.mark.bottom).toBeLessThan(at.card.top);
-  expect(at.strip.right).toBeLessThanOrEqual(at.mark.left);
+  // Nothing comes between the tabs and their card.
   expect(Math.abs(at.card.top - at.strip.bottom)).toBeLessThanOrEqual(1.5);
 });
 
-test("it stands beside the side panel's button, at any width", async ({ page }) => {
+test("it stands beside the side panel's button, and neither sits on the text", async ({ page }) => {
   await page.goto("/preview/workspace-app.html?result=1&server=1");
   await page.getByText("Workspace view", { exact: true }).first().click();
   await expect(mark(page)).toBeVisible();
   for (const width of [1440, 1100, 1000, 820]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect.poll(async () => { const at = await corner(page); return [at.panel.left - at.mark.right, at.panel.top - at.mark.top].map(Math.round).concat(Number(at.strip.right <= at.mark.left)); }, `${width}px wide`).toEqual([2, 0, 1]);
+    await expect.poll(async () => { const at = await corner(page); return [Math.round(at.panel.left - at.mark.right), Math.round(at.panel.top - at.mark.top), at.mark.left - at.text.right > 8 || at.text.top - at.mark.bottom > 8]; }, `${width}px wide`).toEqual([2, 0, true]);
   }
 });
 

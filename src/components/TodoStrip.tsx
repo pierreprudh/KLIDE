@@ -893,7 +893,7 @@ export function TodoStrip({
             gridTemplateColumns: island ? `${MARK}px minmax(0, 1fr) auto auto` : `${MARK}px minmax(0, 1fr) auto ${iconColumn}px`,
             alignItems: "center",
             columnGap: RIGHT_GAP,
-            minHeight: island ? 44 : undefined,
+            minHeight: island ? 42 : undefined,
             paddingBottom: island ? 0 : 9,
             cursor: "default",
           }}
@@ -949,7 +949,7 @@ export function TodoStrip({
           </span>
         </div>
 
-        <HeaderRule shown={open} inset={16} />
+        <HeaderRule shown={open && !island} inset={16} />
 
         {/* scrollable list: tasks threaded on one hairline, state carried by type */}
         <div
@@ -965,7 +965,7 @@ export function TodoStrip({
         >
           {/* 3px of ring room on the left is paid for by the scroller's margin, so
               the marks still start where the header text does */}
-          <div ref={setListInner} style={{ padding: island ? "10px 0 12px 3px" : "8px 0 10px 3px" }}>
+          <div ref={setListInner} style={{ padding: island ? "2px 0 6px 3px" : "8px 0 10px 3px" }}>
             {visibleItems.map((item, idx) => (
               <TodoRow
                 key={item.id}
