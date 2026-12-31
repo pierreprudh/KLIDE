@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Msg } from "./types";
-import { transcriptTailStart, transcriptWindowStart, transcriptWindowEnd, TRANSCRIPT_PAGE_TURNS } from "./transcriptWindow";
+import { transcriptScreen, transcriptTailStart, transcriptWindowStart, transcriptWindowEnd, TRANSCRIPT_PAGE_TURNS } from "./transcriptWindow";
 
 function exchanges(count: number): Msg[] {
   return Array.from({ length: count }, (_, i): Msg[] => [
@@ -88,5 +88,23 @@ describe("the tail a switch draws first", () => {
     expect(transcriptTailStart(exchanges(3), 0)).toBe(0);
     expect(transcriptTailStart(exchanges(12), 8 * 4)).toBe(8 * 4);
     expect(transcriptTailStart([], 0)).toBe(0);
+  });
+});
+
+describe("the screen a reader comes back to", () => {
+  it("starts on the exchange being read and fills the window below it", () => {
+    const messages = exchanges(100);
+    // Reading the answer of exchange 50: its question is drawn above it.
+    const screen = transcriptScreen(messages, 50 * 4 + 3, 0, messages.length);
+    expect(screen.start).toBe(50 * 4);
+    expect(messages[screen.end].role).toBe("user");
+    expect((screen.end - screen.start) / 4).toBeGreaterThanOrEqual(30);
+    expect((screen.end - screen.start) / 4).toBeLessThan(33);
+  });
+
+  it("stays inside the part of the thread that is drawn", () => {
+    const messages = exchanges(20);
+    expect(transcriptScreen(messages, 3 * 4, 3 * 4, 10 * 4)).toEqual({ start: 3 * 4, end: 10 * 4 });
+    expect(transcriptScreen(messages, 19 * 4, 0, messages.length)).toEqual({ start: 19 * 4, end: messages.length });
   });
 });

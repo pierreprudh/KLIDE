@@ -2358,10 +2358,6 @@ textarea::placeholder { color: var(--fg-subtle); }
 [data-settled] .ai-msg-actions {
   animation: none;
 }
-/* The copy of a conversation on its way out (tabSwitchMotion.ts) is a still. */
-[data-leaving] * {
-  animation: none !important;
-}
 
 @keyframes ai-msg-in {
   from {
@@ -13125,7 +13121,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
     opacity 220ms var(--ease-out),
     transform 220ms var(--ease-out),
     background var(--motion-fast) var(--ease-out),
-    max-width var(--rail-fold) var(--rail-fold-ease);
+    max-width var(--ws-refit, var(--rail-fold)) var(--rail-fold-ease);
 }
 .klide-ws-drawer[data-open] > .klide-ws-drawer-inner > * {
   opacity: 1;
@@ -13134,7 +13130,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
     opacity 220ms var(--ease-out) calc(40ms + min(var(--i, 0), 6) * 16ms),
     transform 280ms var(--ease-soft) calc(40ms + min(var(--i, 0), 6) * 16ms),
     background var(--motion-fast) var(--ease-out),
-    max-width var(--rail-fold) var(--rail-fold-ease);
+    max-width var(--ws-refit, var(--rail-fold)) var(--rail-fold-ease);
 }
 @media (prefers-reduced-motion: reduce) {
   .klide-ws-drawer,
@@ -13183,7 +13179,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 /* In the Workspace card the current conversation's tab flows into the card's
    top edge, so the transcript fades out under it instead of running a message
    bubble straight into the tab. Keeps the bottom fade AiPanel sets. */
-.klide-focus-shell[data-style="workspace"] :is([data-transcript-scroller], [data-leaving]):not([data-delegate]) {
+.klide-focus-shell[data-style="workspace"] [data-transcript-scroller]:not([data-delegate]) {
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
   mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
 }
@@ -13252,7 +13248,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
 .klide-ws-tab > .klide-ws-run {
   transition:
     background var(--motion-fast) var(--ease-out),
-    max-width var(--rail-fold) var(--rail-fold-ease);
+    max-width var(--ws-refit, var(--rail-fold)) var(--rail-fold-ease);
 }
 /* A project's drawer makes one move, its own: its tabs are already their final
    width as it opens, and keep the one they had until it has shut. Resizing

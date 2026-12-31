@@ -1,5 +1,5 @@
 import { MissionGateReviews, MissionWorkerTray, parsePlanMissionReceipt } from "./ai/MissionCard";
-import { playTabSwitch, SWITCH_MS } from "./workspace/tabSwitchMotion";
+import { settle, SWITCH_MS } from "./workspace/tabMotion";
 import { composerDraftKey, readComposerDraft, useComposerDraft } from "./ai/composerDraft";
 import { playSound } from "../sound";
 import { ContextDetailFlyout } from "./ai/ContextDetailFlyout";
@@ -22,7 +22,8 @@ import { ObserverConnections } from "./ai/ObserverConnections";
 import { TranscriptSkeleton, isHeavyTranscript } from "./ai/TranscriptSkeleton";
 import { DelegateGithubWatches, turnGithubWatches } from "./ai/DelegateGithubWatches";
 import { ConversationObservers } from "./ai/ConversationObservers";
-import { transcriptTailStart, transcriptWindowStart, transcriptWindowEnd, TRANSCRIPT_PAGE_TURNS } from "./ai/transcriptWindow";
+import { transcriptScreen, transcriptTailStart, transcriptWindowStart, transcriptWindowEnd, TRANSCRIPT_PAGE_TURNS } from "./ai/transcriptWindow";
+import { keepReadingPlace, readingPlace, type ReadingPlace } from "./ai/readingPlace";
 import { rangeAroundMessage, type ConversationMatch } from "./ai/transcriptNavigation";
 import { ConversationSearchBar, type ConversationSearchHandle } from "./ai/ConversationSearchBar";
 import { useConversationReveal } from "./ai/useConversationReveal";
@@ -829,6 +830,9 @@ export function AiPanel({
   // The conversation Klide last started a Run in — once it has, a CLI
   // session carried in from a terminal is no longer followed (below).
   const klideRanForRef = useRef<string | null>(null);
+  /** Set below, where the transcript is. Every way out of a conversation comes
+   *  through here, while it is still the one on screen. */
+  const keepPlace = useRef<() => void>(() => {});
   function transitionConversation(action: ConversationSessionAction) {
     // The apply carries the durable panel-binding write for identity-changing
     // transitions; the pure reducer below only mirrors the same action into
@@ -838,6 +842,7 @@ export function AiPanel({
       action,
       panelId,
     );
+    if (next.conversationId !== conversationSessionRef.current.conversationId) keepPlace.current();
     conversationSessionRef.current = next;
     msgsRef.current = next.messages;
     if (action.type === "run-started") klideRanForRef.current = next.conversationId;
@@ -2626,30 +2631,38 @@ export function AiPanel({
   }
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [transcriptWindow, setTranscriptWindow] = useState<{ id: string; start: number | null; end?: number | null }>({ id: currentId, start: null });
+  type TranscriptWindow = { id: string; start: number | null; end?: number | null; place?: ReadingPlace };
+  // A conversation opens where it was left, and at its end otherwise.
+  const openingWindow = (): TranscriptWindow => {
+    const place = readingPlace(currentId, msgs);
+    return place ? { id: currentId, start: place.start, end: place.end, place } : { id: currentId, start: null };
+  };
+  const [transcriptWindow, setTranscriptWindow] = useState(openingWindow);
   // How many messages the conversation came with. Those are history: only what
   // arrives after them makes an entrance (`data-settled`, tokens.css).
   const [opened, setOpened] = useState({ id: currentId, count: msgs.length });
   if (transcriptWindow.id !== currentId) {
-    setTranscriptWindow({ id: currentId, start: null });
+    setTranscriptWindow(openingWindow());
     setOpened({ id: currentId, count: msgs.length });
   }
   const recentTranscriptStart = useMemo(() => transcriptWindowStart(msgs), [msgs]);
-  // A switch draws the end of the thread, a screen or two, and slides that. The
-  // rest of the window is drawn above it once nothing moves any more.
+  const ownWindow = transcriptWindow.id === currentId ? transcriptWindow : null;
+  const windowStart = Math.min(ownWindow?.start ?? recentTranscriptStart, recentTranscriptStart);
+  const windowEnd = Math.min(ownWindow?.end ?? msgs.length, msgs.length);
+  const place = ownWindow?.place;
+  // A switch draws what fills the screen, so the conversation is there at once.
+  // The rest of the window is drawn around it a moment later.
   const [drawnId, setDrawnId] = useState<string | null>(null);
-  const tailStart = useMemo(
-    () => (drawnId === currentId ? recentTranscriptStart : transcriptTailStart(msgs, recentTranscriptStart)),
-    [msgs, recentTranscriptStart, drawnId, currentId],
-  );
-  const chosenStart = transcriptWindow.id === currentId ? transcriptWindow.start : null;
-  const tailOnly = chosenStart === null && tailStart > recentTranscriptStart && !delegateSession;
-  const transcriptStart = chosenStart !== null
-    ? Math.min(chosenStart, recentTranscriptStart)
-    : tailOnly ? tailStart : recentTranscriptStart;
-  const transcriptEnd = transcriptWindow.id === currentId && transcriptWindow.end != null
-    ? Math.min(transcriptWindow.end, msgs.length) : msgs.length;
-  // When even the last exchange is a big one, it is drawn a beat after the
+  const opensOn = useMemo(() => {
+    if (drawnId === currentId || delegateSession || (ownWindow?.start != null && !place)) return null;
+    const screen = place ? transcriptScreen(msgs, place.message, windowStart, windowEnd)
+      : { start: transcriptTailStart(msgs, windowStart), end: windowEnd };
+    return screen.start > windowStart || screen.end < windowEnd ? screen : null;
+  }, [msgs, drawnId, currentId, delegateSession, ownWindow?.start, place, windowStart, windowEnd]);
+  const screenOnly = opensOn !== null;
+  const transcriptStart = opensOn?.start ?? windowStart;
+  const transcriptEnd = opensOn?.end ?? windowEnd;
+  // When even that one screen is a big one, it is drawn a beat after the
   // switch, behind a skeleton: the switch paints at once, and the transcript
   // renders in a transition the next click can interrupt.
   const heavyTranscript = useMemo(() => {
@@ -2664,17 +2677,18 @@ export function AiPanel({
   useEffect(() => {
     if (drawnId === currentId) return;
     if (!showSkeleton) {
-      if (!tailOnly) {
+      if (!screenOnly) {
         setDrawnId(currentId);
         return;
       }
       const timer = window.setTimeout(() => {
-        heightBeforeRest.current = scrollRef.current ? { id: currentId, height: scrollRef.current.scrollHeight } : null;
+        const row = scrollRef.current?.querySelector<HTMLElement>("[data-conversation-message]");
+        beforeRest.current = row ? { id: currentId, index: Number(row.dataset.conversationMessage), at: placeInThread(row) } : null;
         startTransition(() => setDrawnId(currentId));
-      }, SWITCH_MS + 40);
+      }, SWITCH_MS + 50);
       return () => window.clearTimeout(timer);
     }
-    // Two frames: the skeleton (and the switch's push) paint first.
+    // Two frames: the skeleton paints first.
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => startTransition(() => setDrawnId(currentId)));
@@ -2683,7 +2697,7 @@ export function AiPanel({
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [currentId, drawnId, showSkeleton, tailOnly]);
+  }, [currentId, drawnId, showSkeleton, screenOnly]);
   const skeletonShownRef = useRef(false);
   useLayoutEffect(() => {
     if (showSkeleton) {
@@ -2720,30 +2734,74 @@ export function AiPanel({
     messageReveal.reveal(owner, match);
   }
   const prependScroll = useRef<{ id: string; index: number; offset: number } | null>(null);
-  /** The scroller's height before the rest of the window was drawn above the tail. */
-  const heightBeforeRest = useRef<{ id: string; height: number } | null>(null);
+  /** Where the first message drawn stood in the thread, before the rest came in around it. */
+  const beforeRest = useRef<{ id: string; index: number; at: number } | null>(null);
+  /** The place already scrolled to, so that a later draw leaves the reader alone. */
+  const placed = useRef<ReadingPlace | undefined>(undefined);
+  const messageRow = (index: number) =>
+    scrollRef.current?.querySelector<HTMLElement>(`[data-conversation-message="${index}"]`) ?? null;
+  /** How far a row stands below the view's top edge. The chat may be in the
+   *  middle of growing into place, which rects count and scrolling does not. */
+  const belowTop = (row: HTMLElement) => {
+    const el = scrollRef.current!, view = el.getBoundingClientRect();
+    return (row.getBoundingClientRect().top - view.top) / (view.width / el.offsetWidth || 1);
+  };
+  /** How far down the whole thread it stands, wherever that is scrolled to. */
+  const placeInThread = (row: HTMLElement) => belowTop(row) + scrollRef.current!.scrollTop;
+  keepPlace.current = () => {
+    const el = scrollRef.current;
+    if (!el || delegateSession || showSkeleton) return;
+    const rows = stickToBottomRef.current || el.clientHeight === 0 ? []
+      : Array.from(el.querySelectorAll<HTMLElement>("[data-conversation-message]"));
+    // The last one to start at or above the top edge: the one being read.
+    const row = rows.filter((r) => belowTop(r) <= 1).pop() ?? rows[0];
+    keepReadingPlace(currentId, msgs, row ? {
+      message: Number(row.dataset.conversationMessage),
+      offset: belowTop(row),
+      start: windowStart,
+      end: windowEnd < msgs.length ? windowEnd : null,
+    } : null);
+  };
+  useLayoutEffect(() => () => keepPlace.current(), []);
+
+  // A conversation is there at once: for a moment, nothing in the panel makes an
+  // entrance. Its cards and gutters come in over a few commits, so every one is
+  // looked at. A new conversation has nothing to be there yet, and keeps its own.
+  const openedAt = useRef(0);
+  useLayoutEffect(() => { openedAt.current = performance.now(); }, [currentId]);
+  useLayoutEffect(() => {
+    if (opened.count > 0 && performance.now() - openedAt.current < SWITCH_MS + 50) settle(canvasRef.current?.parentElement);
+  });
 
   // Restore before paint; native anchoring is disabled on this scroller so it
   // cannot compensate for the same prepend a second time.
   useLayoutEffect(() => {
     const anchor = prependScroll.current;
     prependScroll.current = null;
-    const before = heightBeforeRest.current;
-    heightBeforeRest.current = null;
+    const before = beforeRest.current;
+    beforeRest.current = null;
     const el = scrollRef.current;
+    const opening = place && placed.current !== place ? messageRow(place.message) : null;
     if (anchor?.id === currentId && el) {
-      const row = el.querySelector<HTMLElement>(`[data-conversation-message="${anchor.index}"]`);
+      const row = messageRow(anchor.index);
       if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset;
+    } else if (el && opening) {
+      const to = placeInThread(opening) - place!.offset;
+      el.scrollTop = to;
+      // Too little below it to reach: draw the rest before this is painted.
+      if (screenOnly && el.scrollTop < to - 1) setDrawnId(currentId);
+      else placed.current = place;
     } else if (el && before?.id === currentId) {
-      // What came in above the tail moves nothing, at the bottom or further up.
-      el.scrollTop += el.scrollHeight - before.height;
+      // What comes in around the screen moves nothing on it.
+      const row = messageRow(before.index);
+      if (row) el.scrollTop += placeInThread(row) - before.at;
     } else if (el && stickToBottomRef.current) {
       el.scrollTop = el.scrollHeight;
       // The tail was meant to fill the view. Where it does not, the rest comes
       // now, before anything is painted, or it would push the text down later.
-      if (tailOnly && !showSkeleton && el.scrollHeight <= el.clientHeight) setDrawnId(currentId);
+      if (screenOnly && !showSkeleton && el.scrollHeight <= el.clientHeight) setDrawnId(currentId);
     }
-  }, [currentId, transcriptStart, transcriptEnd]);
+  }, [currentId, transcriptStart, transcriptEnd, showSkeleton]);
 
   function showEarlierMessages() {
     const el = scrollRef.current;
@@ -2815,11 +2873,11 @@ export function AiPanel({
   // (drives the pill's visibility).
   //
   // The flag is forced to true at every "the user is at the start of
-  // something new" boundary: new user message, new assistant turn,
-  // conversation switch. See `forceStickToBottom` below.
+  // something new" boundary: new user message, new assistant turn, a
+  // conversation opened at its end. See `forceStickToBottom` below.
   const STICK_THRESHOLD_PX = 48;
-  const stickToBottomRef = useRef(true);
-  const [stickToBottom, setStickToBottom] = useState(true);
+  const stickToBottomRef = useRef(!place);
+  const [stickToBottom, setStickToBottom] = useState(!place);
   const [todoDockHeight, setTodoDockHeight] = useState(0);
   // In Focus the plan is an island at the canvas' top-right; while it is up
   // the conversation column is centred in the space to its left instead of
@@ -2850,7 +2908,7 @@ export function AiPanel({
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const isStuck = transcriptEnd === msgs.length && distanceFromBottom <= STICK_THRESHOLD_PX;
     // A reader's window stays put while new exchanges arrive below it.
-    if (!isStuck && !tailOnly && transcriptWindow.start === null) {
+    if (!isStuck && !screenOnly && transcriptWindow.start === null) {
       setTranscriptWindow({ id: currentId, start: transcriptStart });
     }
     if (stickToBottomRef.current !== isStuck) {
@@ -3113,6 +3171,8 @@ export function AiPanel({
     }
   }
 
+  /** A panel coming back mounts on its conversation and is then told to open it. */
+  const loadedOnce = useRef(false);
   function loadConversation(c: Conversation) {
     setHistoryOpen(false);
     // Re-selecting the thread already on screen while its run is streaming
@@ -3165,12 +3225,16 @@ export function AiPanel({
       autoMemoryTimerRef.current = null;
     }
     setAutoMemoryNotice(null);
-    // Switching conversations is a navigation event: jump to the bottom
-    // of the new chat. Without this, an old scroll position from the
-    // previous chat sticks, and the user has to scroll to find the
-    // latest message. No glide: the thread on screen is the one leaving, and
-    // the new one lands on its tail as it commits.
-    followTail();
+    // It opens where it was left, or at its end when messages came in since or
+    // it was left there. Opening the one already on screen asks for its end.
+    const again = c.id === currentId && loadedOnce.current;
+    loadedOnce.current = true;
+    if (again || !readingPlace(c.id, conversationSessionRef.current.messages)) followTail();
+    else {
+      messageReveal.clear();
+      stickToBottomRef.current = false;
+      setStickToBottom(false);
+    }
     // The adopted thread may itself have a run still going — one you started
     // here and walked away from, or one another panel left behind. Pick its
     // live stream back up rather than showing the transcript as it stood when
@@ -3238,12 +3302,6 @@ export function AiPanel({
   // the parent so it can clear `resumeConversation` — otherwise re-clicking
   // the same run from Mission Control is a no-op (the effect would bail
   // on the same id).
-  // A Workspace strip tab switch: the incoming conversation eases in from the
-  // tab's side. Before paint, so its first frame is the animation's first.
-  useLayoutEffect(() => {
-    playTabSwitch(scrollRef.current);
-  }, [currentId]);
-
   const prevResumeRef = useRef<string | null>(null);
   useEffect(() => {
     if (resumeConversation && resumeConversation.id !== prevResumeRef.current) {
@@ -4750,7 +4808,7 @@ export function AiPanel({
             )}
           </div>
         )}
-        {!delegateSession && !showSkeleton && !tailOnly && transcriptStart > 0 && (
+        {!delegateSession && !showSkeleton && !screenOnly && transcriptStart > 0 && (
           <div style={{ textAlign: "center", margin: "4px 0 16px" }}>
             <button type="button" onClick={showEarlierMessages}
               style={{ border: "var(--hairline)", borderRadius: "var(--radius-sm)", background: "var(--bg-elevated)", color: "var(--fg-subtle)", padding: "6px 12px", fontSize: 12, cursor: "default" }}>
@@ -5181,7 +5239,7 @@ export function AiPanel({
         )))}
         </ObserverConnections>
         )}
-        {!delegateSession && transcriptEnd < msgs.length && <div style={{ textAlign: "center", margin: "12px 0" }}>
+        {!delegateSession && !screenOnly && transcriptEnd < msgs.length && <div style={{ textAlign: "center", margin: "12px 0" }}>
           <button type="button" className="conversation-page-button" onClick={() => {
             messageReveal.clear();
             const end = transcriptWindowEnd(msgs, transcriptEnd);

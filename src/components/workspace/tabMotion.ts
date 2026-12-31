@@ -1,6 +1,18 @@
 // How a tab moves, for the Workspace strip and the preview's own row of tabs.
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { SWITCH_EASE, SWITCH_MS } from "./tabSwitchMotion";
+
+/** A switch of conversation: the one thing that moves is the tab's shape, and it
+ *  is brief. The conversation itself is there at once. */
+export const SWITCH_MS = 150;
+
+/** Put everything on its way in `within` where it is going. For a conversation
+ *  that opens: its cards and labels were there before, they do not arrive. */
+export function settle(within: Element | null | undefined): void {
+  for (const animation of within?.getAnimations?.({ subtree: true }) ?? []) {
+    // One that never ends is a sign of work, not an entrance.
+    if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
+  }
+}
 
 /** How long the pointer rests on a tab before its × shows. */
 const CLOSE_AFTER_MS = 700;
@@ -56,7 +68,7 @@ export function useShapeSlide(stripRef: React.RefObject<HTMLElement | null>, cur
         { left: `${left}px`, right: `${right}px` },
         { left: "0px", right: "0px" },
       ],
-      { duration: SWITCH_MS, easing: SWITCH_EASE },
+      { duration: SWITCH_MS, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
     );
   });
   // Keep the remembered box true as the strip refits or scrolls between switches.
