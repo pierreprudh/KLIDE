@@ -146,7 +146,7 @@ export function useConversationPreview(root: string | null | undefined, conversa
 export function PreviewMark({ shown, onOpen }: { shown: boolean; onOpen: () => void }) {
   return (
     <div className="klide-preview-mark" data-shown={shown || undefined}>
-      <button type="button" className="klide-result-mark" aria-label="App preview" title="Show the running app (⌘⇧B)" onClick={onOpen}>
+      <button type="button" className="klide-ws-icon" aria-label="App preview" title="Show the running app (⌘⇧B)" onClick={onOpen}>
         <PreviewIcon size={16} />
       </button>
     </div>

@@ -5,7 +5,7 @@
 /* The column scrolls, so it clips: the padding is room for the cards' shadow. */
 .klide-island-column {
   box-sizing: content-box;
-  padding: 0 12px 20px;
+  padding: 2px 12px 20px;
 }
 
 .klide-island-surface {
@@ -20,47 +20,69 @@
     0 6px 16px -8px rgba(28, 28, 28, 0.08);
 }
 
-/* Folded, the column is one row of bare icons in the corner. Each stands in a
-   30px circle that shows only under the pointer, and the circles overlap by a
-   fifth, so the icons read as one stack and not as a list of buttons. What a
-   mark counts is in its name and its tooltip. */
-.klide-island-column[data-folded] {
-  flex-direction: row !important;
-  justify-content: flex-end;
-  align-items: flex-start;
-  gap: 0 !important;
+/* The panel's button, and the app preview's, level with the tabs. */
+.klide-side-tools {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--tab-band-h) - 36px);
+  right: calc(var(--preview-gutter, 0px) + 14px);
+  display: flex;
+  gap: 2px;
+  transition: right 0s;
 }
-.klide-island-column > .klide-island-mark { width: auto; flex-shrink: 0; align-self: flex-end; }
-.klide-island-column[data-folded] > .klide-island-mark { align-self: flex-start; }
-.klide-island-column .klide-result-mark {
-  position: relative;
-  min-width: 30px;
-  padding: 0 7px;
+[data-preview-glide] .klide-side-tools { transition: right var(--rail-fold) var(--rail-fold-ease); }
+.klide-side-tools[data-in-canvas] { z-index: 6; top: 6px; right: 12px; }
+/* The half a split added has its own × in that corner. */
+.klide-focus-split-pane:has(> .klide-focus-split-close) .klide-side-tools[data-in-canvas] { right: 40px; }
+.klide-side-tools .klide-ws-icon:hover { color: var(--fg-strong); }
+.klide-side-tools .klide-ws-icon[aria-expanded="true"] { color: var(--fg-strong); }
+.klide-side-tools .klide-preview-mark[data-shown] { width: 28px; height: 28px; }
+.klide-focus-shell[data-style="workspace"] > .klide-ws-strip { margin-right: calc(var(--preview-gutter, 0px) + var(--side-tools, 0px)); }
+/* A failed check waits behind a closed panel: its button says so. */
+.klide-focus-shell:has(.klide-island-column .klide-result-mark[data-attention="1"]) [data-side-panel-toggle] { color: var(--warning); }
+
+/* Folded, the panel is only its button. */
+.klide-island-column[data-folded] { display: none !important; }
+
+/* No room beside the text: the same cards as one pop-up over it, sections of a
+   single sheet rather than islands with the text showing between them. */
+.klide-island-column[data-over] {
+  box-sizing: border-box;
+  max-height: calc(100% - 140px);
+  padding: 0;
+  border-radius: var(--radius-xl);
+  background: var(--bg-float);
+  box-shadow: 0 0 0 var(--line-w) var(--panel-border), var(--panel-shadow);
+  transform-origin: right top;
+  animation: klide-island-card-in 200ms var(--ease-soft);
+}
+.klide-island-column[data-over][data-folding="cards"] {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.97);
+  transition: opacity 130ms var(--ease-out), transform 160ms var(--ease-soft);
+}
+.klide-island-column[data-over] .klide-island-card { animation: none; }
+.klide-island-column[data-over] .klide-island-surface {
+  /* The first one's line falls outside the sheet, which clips it. */
+  margin-top: calc(-1 * var(--line-w));
   border: 0;
-  border-radius: 999px;
+  border-top: var(--line-w) solid var(--panel-border);
+  border-radius: 0;
   background: transparent;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  transition: color var(--motion-fast) var(--ease-out), background var(--motion-med) var(--ease-out);
+  box-shadow: none;
 }
-.klide-island-column[data-folded] .klide-result-mark { margin-left: -6px; }
-/* A terminal fills its canvas edge to edge, so there the circles are solid. */
-.klide-island-column[data-over-terminal] .klide-result-mark { background: var(--bg-elevated); }
-.klide-island-column .klide-result-mark:hover { z-index: 1; background: var(--bg-hover); }
-.klide-island-column .klide-result-mark[data-attention="1"] { color: var(--warning); }
-/* GitHub's logo is one ink, set inline to the strongest; in this row it takes
-   the ink of the glyphs beside it. */
-.klide-island-column .klide-result-mark > svg { color: inherit !important; }
 
 /* Motion. The conversation slides aside over 420ms; the cards rise out of the
    corner once it is most of the way there, one after another down the column.
    Closing is the same gesture backwards: the cards draw back into the corner
    together, and only then do their marks grow out of it (useColumnFold.ts
    holds the swap until the exit has played). */
-.klide-island-column > :nth-child(3) { --slot: 1; }
-.klide-island-column > :nth-child(4) { --slot: 2; }
-.klide-island-column > :nth-child(5) { --slot: 3; }
-.klide-island-column > :nth-child(6) { --slot: 4; }
+.klide-island-column > :nth-child(2) { --slot: 1; }
+.klide-island-column > :nth-child(3) { --slot: 2; }
+.klide-island-column > :nth-child(4) { --slot: 3; }
+.klide-island-column > :nth-child(5) { --slot: 4; }
 
 .klide-island-card,
 .klide-island-mark { transform-origin: right top; }
@@ -94,5 +116,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .klide-island-card, .klide-island-mark { animation: none; transition: none !important; }
+  .klide-island-card, .klide-island-mark, .klide-island-column[data-over] { animation: none; transition: none !important; }
 }

@@ -95,7 +95,8 @@ import { disabledToolsFor, toolsForMode } from "../agent/tools";
 import { readWorkspaceTextFile, workspacePathExists } from "../workspaceFs";
 import { listWorkspaceFiles } from "./ai/workspaceFiles";
 import { TodoStrip, type TodoStripSlot } from "./TodoStrip";
-import { BAND_TOP, COLUMN_TOP, columnGeometry, fitsColumn, MARK_BAND, showsVisuals } from "./ai/canvasColumn";
+import { columnGeometry, CONTROL_BAND, fitsColumn, showsVisuals } from "./ai/canvasColumn";
+import { SidePanelTools, usePopUpDismiss } from "./ai/SidePanelTools";
 
 /** The documents a completion produced, as the viewer's rail wants them. */
 // The slice of the harness client the run controller drives. One object at
@@ -149,7 +150,7 @@ import { AttachIcon, CloseIcon, CompactIcon, CopyIcon, ExpandIcon, MemoryIcon, M
 import { FileTypeIcon } from "./fileMarks";
 import { DelegateLoginModal, DelegateTerminalSurface, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
 import { createListenerScope, listen } from "../tauriEvents";
-import { PreviewBinding, PreviewMark, useConversationPreview } from "./design/PreviewHost";
+import { PreviewBinding, useConversationPreview } from "./design/PreviewHost";
 import { useAppRunning } from "./design/appRunning";
 import { glidePreview } from "./design/previewGlide";
 import { inspectPreview } from "./design/previewInspection";
@@ -3548,7 +3549,6 @@ export function AiPanel({
   // the column itself takes a switch. A parked question overrides it: that
   // card holds the run, and hiding the run's own question would strand it.
   const [sidePanelHidden, setSidePanelHidden] = useState(false);
-  const columnFold = useColumnFold(sidePanelHidden);
   useEffect(() => {
     if (missionPresent) setSidePanelHidden(false);
   }, [currentId, missionPresent]);
@@ -3602,10 +3602,16 @@ export function AiPanel({
   // nothing in Focus, where the panel fills its host.
   const canvasRef = useRef<HTMLDivElement>(null);
   const [canvasWidth, setCanvasWidth] = useState(0);
+  const [toolsInCanvas, setToolsInCanvas] = useState(false);
   useEffect(() => {
     const el = canvasRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const report = () => setCanvasWidth(Math.round(el.getBoundingClientRect().width));
+    const report = () => {
+      const width = el.getBoundingClientRect().width;
+      setCanvasWidth(Math.round(width));
+      // A conversation that has the card to itself puts its buttons above it.
+      setToolsInCanvas(width < (el.closest(".klide-focus-main")?.clientWidth ?? 0) - 20);
+    };
     report();
     const observer = new ResizeObserver(report);
     observer.observe(el);
@@ -3684,25 +3690,40 @@ export function AiPanel({
     const whole = !card?.parentElement || card.clientWidth > card.parentElement.clientWidth - 18;
     if (previewOnScreen || whole || fitsColumn(canvasWidth)) setColumnYields(false);
   }, [crowded, previewOnScreen, canvasWidth]);
-  const openSidePanel = () => {
-    setSidePanelHidden(false);
-    if (crowded) hidePreview(); else setColumnYields(false);
-  };
+  // Beside the prose the panel stays as the reader left it. With no room there
+  // it opens over the conversation instead, on demand, and nothing moves.
+  // The Classic style lays the preview over the canvas instead of beside it.
+  const covered = designOpen && focusStyle !== "workspace" ? (previewWidth ?? designDockWidth(window.innerWidth)) + 8 : 0;
+  const columnOver = columnYields || !fitsColumn(canvasWidth) || (covered > 0 && !fitsColumn(canvasWidth - covered));
+  const [popUp, setPopUp] = useState(false);
+  useEffect(() => { if (!columnOver) setPopUp(false); }, [columnOver]);
+  useEffect(() => setPopUp(false), [currentId]);
+  const columnFold = useColumnFold(columnOver ? !popUp : sidePanelHidden);
+  // Cards on their way out keep the shape they had.
+  const wasOver = useRef(columnOver);
+  if (columnFold.folded || !columnOver) wasOver.current = columnOver;
+  const columnRef = useRef<HTMLDivElement>(null);
+  const sidePanelShown = columnOver ? popUp : !sidePanelHidden;
+  const openSidePanel = () => columnOver ? setPopUp(true) : setSidePanelHidden(false);
+  const toggleSidePanel = () => columnOver ? setPopUp(open => !open) : setSidePanelHidden(hidden => !hidden);
+  usePopUpDismiss(columnRef, variant === "focus" && columnOver && popUp, () => setPopUp(false));
 
   // A race is several of these side by side, and a side question sits in the
   // conversation that has the mark.
   const canPreview = variant === "focus" && !!workspaceRoot && !remoteMachine && !onSendToRace && !sideQuestion;
   const appRunning = useAppRunning(workspaceRoot, canPreview && !designOpen && (!!fill || visible), previewed, streaming);
   const previewMark = canPreview && appRunning && !designOpen;
+  const observerUp = githubPresence.runId === currentId && githubPresence.present;
+  const columnHolds = [planSlot !== "none" && "plan", missionPresent && "Mission", observerUp && "GitHub", latestCompletion && "result", latestVisuals && "drawing"].filter((name): name is string => !!name);
   const column = columnGeometry({
     planSlot,
     resultUp: latestCompletion !== undefined,
-    resultDocuments: latestCompletion ? completionDocuments(latestCompletion).length : 0,
     visualUp: latestVisuals !== null,
-    observerUp: githubPresence.runId === currentId && githubPresence.present,
+    observerUp,
     missionUp: missionPresent,
-    previewMark,
-    hidden: columnFold.folded || columnYields,
+    controls: toolsInCanvas ? Number(columnHolds.length > 0) + Number(previewMark) : 0,
+    over: wasOver.current,
+    hidden: columnFold.folded,
     canvasWidth,
   });
 
@@ -3726,8 +3747,8 @@ export function AiPanel({
   // top edge; the bottom padding grows by the same amount so a transcript
   // scrolled to its end still shows its last line in full above the fade.
   const focusFade = variant === "focus" ? 40 : 0;
-  // The same at the top, where the folded column's icons stand over the text.
-  const focusBand = variant === "focus" && column.band ? MARK_BAND : 0;
+  // The same at the top, where a split's half keeps its own buttons.
+  const focusBand = variant === "focus" && column.band ? CONTROL_BAND : 0;
   const transcriptMask = focusFade && !delegateSession
     ? `linear-gradient(to bottom, ${focusBand ? `transparent ${focusBand}px, black ${focusBand + 24}px` : "black"}, black calc(100% - ${focusFade}px), transparent)`
     : undefined;
@@ -5348,23 +5369,34 @@ export function AiPanel({
           below the canvas is the column's to use.
           Everywhere else the plan docks over the composer and this column
           does not exist. */}
+      {variant === "focus" && canvasWidth > 0 && (
+        <SidePanelTools
+          from={conversationRef}
+          inCanvas={toolsInCanvas}
+          besidePreview={covered}
+          holds={columnHolds}
+          open={sidePanelShown}
+          onToggle={toggleSidePanel}
+          preview={canPreview ? { shown: previewMark, onOpen: () => openDesign(true) } : undefined}
+        />
+      )}
       {variant === "focus" && (
         <div
+          ref={columnRef}
           className="klide-island-column"
+          data-over={wasOver.current || undefined}
           data-folding={columnFold.leaving}
           data-folded={column.planFolded || undefined}
-          data-over-terminal={delegateSession || undefined}
           style={{
             position: "absolute",
-            top: column.band ? BAND_TOP : COLUMN_TOP,
-            transition: "top 420ms cubic-bezier(0.32, 0.72, 0, 1)",
+            top: (toolsInCanvas ? 34 : 0) + (wasOver.current ? 8 : 14),
             // 18px from the edge, less the 12px the column keeps for shadows.
-            right: 6,
+            right: covered + (wasOver.current ? 12 : 6),
             zIndex: 6,
-            width: `min(${column.width}px, calc(100% - 36px))`,
+            width: column.width,
             display: "flex",
             flexDirection: "column",
-            gap: 10,
+            gap: wasOver.current ? 0 : 10,
             // A short window cannot fit a long plan, a result and a question
             // at once, and the question is the one that must stay reachable
             // — it holds the run. So the column spans the side and scrolls
@@ -5374,55 +5406,14 @@ export function AiPanel({
             // the space the others are not using instead of standing as a
             // block of its own; the others keep their natural size, since a
             // flex item does not shrink below its content.
-            bottom: 0,
+            bottom: wasOver.current ? undefined : 0,
             overflowY: "auto",
             overscrollBehavior: "contain",
             // The column is only geometry; each card takes its own clicks
             // back so the conversation stays reachable around them.
-            pointerEvents: "none",
+            pointerEvents: wasOver.current ? "auto" : "none",
           }}
         >
-          {/* Open, the column heads with one control: close. Closed, the corner
-              is marks — the plan's own reopen pill and, beside it, the result's
-              — the way the plan has always folded. So the main view carries
-              icons rather than a panel, and either icon opens the panel. */}
-          {/* The close control keeps its place at the head of the column and
-              slides in and out of it, rather than appearing and vanishing: the
-              cards below it move by the height of one row either way, and a
-              row that pops takes the whole stack with it. Its slot stays
-              mounted so both directions animate (tokens.css owns the curve and
-              the reduced-motion guard). */}
-          <div className="klide-island-head">
-            {canPreview && <PreviewMark shown={previewMark} onOpen={() => openDesign(true)} />}
-            <div className="klide-island-close-slot" data-shown={column.showClose && columnFold.leaving !== "cards" ? "1" : undefined}>
-              <button
-                tabIndex={column.showClose ? undefined : -1}
-                aria-hidden={column.showClose ? undefined : true}
-                type="button"
-                onClick={() => setSidePanelHidden(true)}
-                aria-label="Close the side panel"
-                title="Close the side panel"
-                style={{
-                  pointerEvents: "auto",
-                  width: 24,
-                  height: 24,
-                  display: "grid",
-                  placeItems: "center",
-                  padding: 0,
-                  border: "none",
-                  borderRadius: "var(--radius-sm)",
-                  background: "transparent",
-                  color: "var(--fg-dim)",
-                  cursor: "default",
-                  transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
-                }}
-                onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
-                onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-dim)"; e.currentTarget.style.background = "transparent"; }}
-              >
-                <CloseIcon size={14} />
-              </button>
-            </div>
-          </div>
           {(
           <TodoStrip
             workspaceRoot={workspaceRoot}

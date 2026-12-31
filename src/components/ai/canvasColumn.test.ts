@@ -8,46 +8,41 @@ describe("canvas column geometry", () => {
   it("gives the canvas back when there is nothing in the corner", () => {
     const g = columnGeometry(roomy);
     expect(g.cardsUp).toBe(false);
-    expect(g.marksUp).toBe(false);
     expect(g.inset).toBe(0);
-    expect(g.showClose).toBe(false);
   });
 
-  it("reserves space for a watcher alone and keeps its reopen mark when folded", () => {
+  it("reserves space for a watcher alone and gives it back when folded", () => {
     const open = columnGeometry({ ...roomy, observerUp: true });
     expect(open.cardsUp).toBe(true);
     expect(open.inset).toBe(COLUMN_MAX + 36);
-    expect(open.showClose).toBe(true);
     const folded = columnGeometry({ ...roomy, observerUp: true, hidden: true });
     expect(folded.planFolded).toBe(true);
-    expect(folded.marksUp).toBe(true);
-    expect(folded.lane).toBe(64);
     expect(columnGeometry({ ...roomy, observerUp: false }).inset).toBe(0);
   });
 
-  it("keeps a Mission in the side column and leaves a reopen control when folded", () => {
+  it("keeps a Mission in the side column and gives the room back when folded", () => {
     const open = columnGeometry({ ...roomy, missionUp: true });
     expect(open.cardsUp).toBe(true);
     expect(open.width).toBe(280);
     expect(open.inset).toBe(316);
-    const folded = columnGeometry({ ...roomy, missionUp: true, hidden: true });
-    expect(folded.marksUp).toBe(true);
-    expect(folded.lane).toBe(64);
+    expect(columnGeometry({ ...roomy, missionUp: true, hidden: true }).inset).toBe(0);
   });
 
-  // Marks never push the text aside: the row is 30px tall, and a lane as long
-  // as the conversation left it off centre beside the preview. Where the text
-  // would reach the row, the row gets a band at the top.
-  it("gives the preview's mark a band only where the text would reach it", () => {
-    const at = (canvasWidth: number) => columnGeometry({ ...roomy, previewMark: true, canvasWidth });
-    expect([1210, 888, 887, 600, 0].map(width => at(width).band)).toEqual([false, false, true, true, false]);
-    expect([1210, 600].map(width => at(width).inset)).toEqual([0, 0]);
-    // Another mark makes the row one step longer; a card has room enough.
-    expect(columnGeometry({ ...roomy, previewMark: true, planSlot: "mark" }).lane).toBe(88);
-    const card = columnGeometry({ ...roomy, previewMark: true, planSlot: "card", canvasWidth: 850 });
-    expect(card.band).toBe(false);
-    expect(card.inset).toBe(card.width + 36);
-    expect(columnGeometry({ ...roomy, previewMark: true }).showClose).toBe(false);
+  // In the tab strip the column's buttons take nothing from the canvas. A split
+  // keeps them in its own corner, where the text starts below them.
+  it("gives the buttons in a split's corner a band only where the text would reach them", () => {
+    const at = (canvasWidth: number, controls = 1) => columnGeometry({ ...roomy, controls, canvasWidth });
+    expect([1210, 876, 875, 600, 0].map(width => at(width).band)).toEqual([false, false, true, true, false]);
+    expect(at(600).inset).toBe(0);
+    expect(at(600, 0).band).toBe(false);
+    expect(at(600, 2).lane).toBe(88);
+    expect(columnGeometry({ ...roomy, controls: 2, planSlot: "card", canvasWidth: 850 }).band).toBe(false);
+  });
+
+  it("opens over the prose, moving nothing, where there is no room beside it", () => {
+    const at = (canvasWidth: number) => columnGeometry({ ...roomy, planSlot: "card", resultUp: true, over: true, canvasWidth });
+    expect(at(487)).toMatchObject({ width: COLUMN_MAX, cardsUp: true, inset: 0 });
+    expect(at(300).width).toBe(276);
   });
 
   it("says when its cards and the prose fit side by side", () => {
@@ -60,66 +55,41 @@ describe("canvas column geometry", () => {
     const g = columnGeometry({ ...roomy, planSlot: "card" });
     expect(g.cardsUp).toBe(true);
     expect(g.inset).toBe(COLUMN_MAX + 36);
-    expect(g.showClose).toBe(true);
   });
 
-  // The bug this module exists for: closing the plan left the column's own
-  // close button standing in a corner that had nothing left to close, and the
-  // mark the plan folded to had no lane, so prose ran under it.
-  it("keeps a lane for a folded plan's mark and hides the close with it", () => {
+  it("asks for nothing once the plan is folded away", () => {
     const g = columnGeometry({ ...roomy, planSlot: "mark" });
     expect(g.cardsUp).toBe(false);
-    expect(g.marksUp).toBe(true);
-    expect(g.lane).toBe(64);
-    expect(g.showClose).toBe(false);
+    expect(g.inset).toBe(0);
   });
 
-  it("measures the row by what it holds, documents included", () => {
-    const at = (resultDocuments: number, canvasWidth = 1210) => columnGeometry({
-      ...roomy, planSlot: "card", observerUp: true, resultUp: true, visualUp: true, hidden: true, canvasWidth, resultDocuments,
-    });
-    expect(at(0).lane).toBe(136);
-    expect(at(0).band).toBe(false);
-    expect(at(0, 1031).band).toBe(true);
-    // A result's mark is a stack of its documents: three at most, then "+2".
-    expect(at(1).lane).toBe(136);
-    expect(at(3).lane).toBe(158);
-    expect(at(5).lane).toBe(184);
-  });
-
-  it("keeps that lane when the reader closes the column on cards", () => {
+  it("gives the canvas back when the reader closes the column on cards", () => {
     const g = columnGeometry({ ...roomy, planSlot: "card", resultUp: true, hidden: true });
     expect(g.cardsUp).toBe(false);
-    expect(g.marksUp).toBe(true);
-    expect(g.lane).toBe(88);
     expect(g.planFolded).toBe(true);
   });
 
   // "On sidepanel open, each should be full width and when closed only icons."
   // The switch is the column's state, not each card's: a result on its own
-  // opens the column as a window, and closing the column turns it into a mark.
+  // opens the column as a window, and closing the column puts it away.
   it("gives a result the column's width while the column is open", () => {
     const g = columnGeometry({ ...roomy, resultUp: true });
     expect(g.cardsUp).toBe(true);
     expect(g.inset).toBe(COLUMN_MAX + 36);
-    expect(g.showClose).toBe(true);
     expect(g.planFolded).toBe(false);
   });
-  it("folds a result to its mark when the column is closed", () => {
+  it("puts a result away when the column is closed", () => {
     const g = columnGeometry({ ...roomy, resultUp: true, hidden: true });
     expect(g.cardsUp).toBe(false);
-    expect(g.marksUp).toBe(true);
-    expect(g.lane).toBe(64);
-    expect(g.showClose).toBe(false);
     expect(g.planFolded).toBe(true);
   });
-  it("asks for nothing when a closed column has nothing to mark", () => {
+  it("asks for nothing when a closed column is empty", () => {
     expect(columnGeometry({ ...roomy, hidden: true }).inset).toBe(0);
   });
 
   // The column narrows with the canvas, but its entries never become a
-  // compacted line: open is a window at whatever width is left, folded is a
-  // mark, and there is no third state in between.
+  // compacted line: open is a window at whatever width is left, folded is
+  // gone, and there is no third state in between.
   it("shrinks with the canvas, down to its floor", () => {
     expect(columnGeometry({ ...roomy, canvasWidth: 900 }).width).toBe(304);
     expect(columnGeometry({ ...roomy, canvasWidth: 700 }).width).toBe(COLUMN_MIN);
@@ -130,14 +100,12 @@ describe("canvas column geometry", () => {
     expect(columnGeometry({ ...roomy, canvasWidth: 0 }).width).toBe(COLUMN_MAX);
   });
 
-  it("holds the column open for a drawing, and keeps its mark when closed", () => {
+  it("holds the column open for a drawing, and lets go when closed", () => {
     const up = columnGeometry({ ...roomy, visualUp: true });
     expect(up.cardsUp).toBe(true);
     expect(up.inset).toBe(COLUMN_MAX + 36);
     const closed = columnGeometry({ ...roomy, visualUp: true, hidden: true });
     expect(closed.cardsUp).toBe(false);
-    expect(closed.marksUp).toBe(true);
-    expect(closed.lane).toBe(64);
   });
 
   it("shows the visuals again only where the column has its full width", () => {

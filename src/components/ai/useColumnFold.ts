@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 /** How long each side plays its exit before the other takes the corner.
  *  The curves are in islandColumn.css. */
 export const CARDS_OUT_MS = 180;
-export const MARKS_OUT_MS = 90;
+export const MARKS_OUT_MS = 0;
 
 export type ColumnFold = {
   /** What the column renders: marks when true, cards when false. */
