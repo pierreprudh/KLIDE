@@ -44,17 +44,23 @@ test("closing takes every card out before any mark comes in", async ({ page }) =
   expect(frames.at(-1)!.marks).toBe(4);
 });
 
-test("folded, the icons are one row that never sits on the text", async ({ page }) => {
+test("folded, the icons are one row over a centred conversation, clear of its text", async ({ page }) => {
   await openCorner(page);
   await page.getByRole("button", { name: "Close the side panel" }).click();
   await expect(page.locator(MARKS)).toHaveCount(4);
   for (const width of [1440, 1200, 1050, 900]) {
     await page.setViewportSize({ width, height: 900 });
-    const row = () => page.evaluate(marks => {
-      const boxes = [...document.querySelectorAll(`${marks} .klide-result-mark, ${marks}.klide-result-mark`)].map(el => el.getBoundingClientRect());
-      const text = document.querySelector("textarea")!.getBoundingClientRect();
-      return { tops: new Set(boxes.map(b => Math.round(b.top))).size, clear: Math.min(...boxes.map(b => b.left)) - text.right > 8 };
+    const look = () => page.evaluate(marks => {
+      const box = (el: Element) => el.getBoundingClientRect();
+      const icons = [...document.querySelectorAll(`${marks} .klide-result-mark, ${marks}.klide-result-mark`)].map(box);
+      const first = box(document.querySelector("[data-conversation-message]")!), card = box(document.querySelector(".klide-focus-main")!);
+      const composer = box(document.querySelector(".klide-composer-surface")!);
+      return {
+        rows: new Set(icons.map(b => Math.round(b.top))).size,
+        clear: Math.min(...icons.map(b => b.left)) - first.right > 8 || first.top - Math.max(...icons.map(b => b.bottom)) > 4,
+        centred: Math.abs((composer.left - card.left) - (card.right - composer.right)) < 3,
+      };
     }, MARKS);
-    await expect.poll(row, `${width}px wide`).toEqual({ tops: 1, clear: true });
+    await expect.poll(look, `${width}px wide`).toEqual({ rows: 1, clear: true, centred: true });
   }
 });

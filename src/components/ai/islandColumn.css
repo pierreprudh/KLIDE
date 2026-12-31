@@ -44,6 +44,8 @@
   transition: color var(--motion-fast) var(--ease-out), background var(--motion-med) var(--ease-out);
 }
 .klide-island-column[data-folded] .klide-result-mark { margin-left: -6px; }
+/* A terminal fills its canvas edge to edge, so there the circles are solid. */
+.klide-island-column[data-over-terminal] .klide-result-mark { background: var(--bg-elevated); }
 .klide-island-column .klide-result-mark:hover { z-index: 1; background: var(--bg-hover); }
 .klide-island-column .klide-result-mark[data-attention="1"] { color: var(--warning); }
 /* GitHub's logo is one ink, set inline to the strongest; in this row it takes

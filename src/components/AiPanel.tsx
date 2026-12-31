@@ -95,7 +95,7 @@ import { disabledToolsFor, toolsForMode } from "../agent/tools";
 import { readWorkspaceTextFile, workspacePathExists } from "../workspaceFs";
 import { listWorkspaceFiles } from "./ai/workspaceFiles";
 import { TodoStrip, type TodoStripSlot } from "./TodoStrip";
-import { columnGeometry, fitsColumn, showsVisuals } from "./ai/canvasColumn";
+import { BAND_TOP, COLUMN_TOP, columnGeometry, fitsColumn, MARK_BAND, showsVisuals } from "./ai/canvasColumn";
 
 /** The documents a completion produced, as the viewer's rail wants them. */
 // The slice of the harness client the run controller drives. One object at
@@ -3726,6 +3726,11 @@ export function AiPanel({
   // top edge; the bottom padding grows by the same amount so a transcript
   // scrolled to its end still shows its last line in full above the fade.
   const focusFade = variant === "focus" ? 40 : 0;
+  // The same at the top, where the folded column's icons stand over the text.
+  const focusBand = variant === "focus" && column.band ? MARK_BAND : 0;
+  const transcriptMask = focusFade && !delegateSession
+    ? `linear-gradient(to bottom, ${focusBand ? `transparent ${focusBand}px, black ${focusBand + 24}px` : "black"}, black calc(100% - ${focusFade}px), transparent)`
+    : undefined;
   // Permission gate: the harness pauses and emits a request — a shell command,
   // a network target, or a message to another agent — and the user approves or
   // rejects (approveCommand / rejectCommand) before it runs. The card renders
@@ -4624,7 +4629,7 @@ export function AiPanel({
       <div ref={canvasRef} style={{ position: "relative", flex: 1, minHeight: 0, display: "flex" }}>
         {!delegateSession && msgs.length > 0 && (
           <ConversationSearchBar key={currentId} ref={conversationSearchRef} messages={msgs}
-            insetRight={variant === "focus" ? focusGutterRight : undefined}
+            insetRight={variant === "focus" ? `max(${focusGutterRight}, ${column.lane}px)` : undefined}
             onReveal={revealConversationMessage} onCloseSearch={messageReveal.clear} />
         )}
 
@@ -4634,7 +4639,7 @@ export function AiPanel({
           data-conversation-id={currentId ?? undefined}
           data-delegate={delegateSession || undefined}
           onScroll={updateStickFromScroll}
-          style={{ flex: 1, overflowX: "hidden", overflowY: delegateSession ? "hidden" : "auto", padding: delegateSession ? 0 : variant === "focus" ? `14px ${focusGutterRight} ${16 + focusFade + todoDockHeight}px ${focusGutterLeft}` : `10px 12px ${12 + todoDockHeight}px`, transition: "padding 420ms cubic-bezier(0.32, 0.72, 0, 1)", maskImage: focusFade && !delegateSession ? `linear-gradient(to bottom, black calc(100% - ${focusFade}px), transparent)` : undefined, WebkitMaskImage: focusFade && !delegateSession ? `linear-gradient(to bottom, black calc(100% - ${focusFade}px), transparent)` : undefined, fontSize: variant === "focus" ? 13.5 : 13, display: delegateSession ? "flex" : msgs.length === 0 ? "grid" : "block", placeItems: !delegateSession && msgs.length === 0 ? "center" : undefined, minWidth: 0, minHeight: 0, overscrollBehavior: "contain", overflowAnchor: "none", ["--reading-bleed" as string]: `${Math.round(readingBleed)}px`, ["--transcript-fade-bottom" as string]: `${focusFade && !delegateSession ? focusFade : 0}px` } as CSSProperties}
+          style={{ flex: 1, overflowX: "hidden", overflowY: delegateSession ? "hidden" : "auto", padding: delegateSession ? 0 : variant === "focus" ? `${14 + focusBand}px ${focusGutterRight} ${16 + focusFade + todoDockHeight}px ${focusGutterLeft}` : `10px 12px ${12 + todoDockHeight}px`, transition: "padding 420ms cubic-bezier(0.32, 0.72, 0, 1), --transcript-band 420ms cubic-bezier(0.32, 0.72, 0, 1)", scrollPaddingTop: focusBand, maskImage: transcriptMask, WebkitMaskImage: transcriptMask, fontSize: variant === "focus" ? 13.5 : 13, display: delegateSession ? "flex" : msgs.length === 0 ? "grid" : "block", placeItems: !delegateSession && msgs.length === 0 ? "center" : undefined, minWidth: 0, minHeight: 0, overscrollBehavior: "contain", overflowAnchor: "none", ["--reading-bleed" as string]: `${Math.round(readingBleed)}px`, ["--transcript-band" as string]: `${focusBand}px`, ["--transcript-fade-bottom" as string]: `${focusFade && !delegateSession ? focusFade : 0}px` } as CSSProperties}
         >
         {delegateSession ? (
           <DelegateTerminalSurface
@@ -5348,9 +5353,11 @@ export function AiPanel({
           className="klide-island-column"
           data-folding={columnFold.leaving}
           data-folded={column.planFolded || undefined}
+          data-over-terminal={delegateSession || undefined}
           style={{
             position: "absolute",
-            top: 16,
+            top: column.band ? BAND_TOP : COLUMN_TOP,
+            transition: "top 420ms cubic-bezier(0.32, 0.72, 0, 1)",
             // 18px from the edge, less the 12px the column keeps for shadows.
             right: 6,
             zIndex: 6,

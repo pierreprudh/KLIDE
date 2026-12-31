@@ -365,7 +365,7 @@ test("closing the preview gives the strip back its place", async ({ page }) => {
 
 const corner = (page: Page) => page.evaluate(() => {
   const box = (q: string) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r && { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }; };
-  return { mark: box(".klide-preview-mark > button")!, result: box(".klide-result-entry .klide-result-mark")!, card: box(".klide-focus-main")!, strip: box(".klide-ws-strip")!, composer: box("textarea")! };
+  return { mark: box(".klide-preview-mark > button")!, result: box(".klide-result-entry .klide-result-mark")!, card: box(".klide-focus-main")!, strip: box(".klide-ws-strip")!, composer: box("textarea")!, text: box("[data-conversation-message]")! };
 });
 
 test("the preview's mark is in the conversation's corner before it was ever opened", async ({ page }) => {
@@ -385,13 +385,13 @@ test("the mark stands in one row with the result's, and never sits on the text",
   await page.getByText("Workspace view", { exact: true }).first().click();
   await page.getByRole("button", { name: "Close the side panel" }).click();
   await expect.poll(async () => { const at = await corner(page); return at.result && [at.mark.right - at.result.left, at.result.top - at.mark.top].map(Math.round); }).toEqual([6, 0]);
-  // Alone in the corner, it moves the text only where the text would reach it.
+  // Alone in the corner, it takes a band at the top only where the text would reach it.
   await page.goto("/preview/workspace-app.html?server=1");
   await page.getByText("Workspace view", { exact: true }).first().click();
   await expect(mark(page)).toBeVisible();
   for (const width of [1440, 1100, 1000, 820]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect.poll(async () => { const at = await corner(page); return at.mark.left - at.composer.right; }, `${width}px wide`).toBeGreaterThan(8);
+    await expect.poll(async () => { const at = await corner(page); return at.mark.left - at.text.right > 8 || at.text.top - at.mark.bottom > 4; }, `${width}px wide`).toBe(true);
   }
 });
 

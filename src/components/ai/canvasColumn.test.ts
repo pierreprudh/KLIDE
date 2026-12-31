@@ -35,18 +35,18 @@ describe("canvas column geometry", () => {
     expect(folded.lane).toBe(64);
   });
 
-  // The preview's mark comes and goes with the app, so on its own it must not
-  // push the text about: 64px beside 760px of prose is free from 888px.
-  it("moves the text for the preview's mark only where the text would reach it", () => {
-    const at = (canvasWidth: number) => columnGeometry({ ...roomy, previewMark: true, canvasWidth }).inset;
-    expect(at(1210)).toBe(0);
-    expect(at(888)).toBe(0);
-    expect(at(870)).toBe(18);
-    expect(at(600)).toBe(44);
-    expect(at(0)).toBe(0);
+  // Marks never push the text aside: the row is 30px tall, and a lane as long
+  // as the conversation left it off centre beside the preview. Where the text
+  // would reach the row, the row gets a band at the top.
+  it("gives the preview's mark a band only where the text would reach it", () => {
+    const at = (canvasWidth: number) => columnGeometry({ ...roomy, previewMark: true, canvasWidth });
+    expect([1210, 888, 887, 600, 0].map(width => at(width).band)).toEqual([false, false, true, true, false]);
+    expect([1210, 600].map(width => at(width).inset)).toEqual([0, 0]);
     // Another mark makes the row one step longer; a card has room enough.
     expect(columnGeometry({ ...roomy, previewMark: true, planSlot: "mark" }).lane).toBe(88);
-    expect(columnGeometry({ ...roomy, previewMark: true, planSlot: "card" }).inset).toBe(COLUMN_MAX + 36);
+    const card = columnGeometry({ ...roomy, previewMark: true, planSlot: "card", canvasWidth: 850 });
+    expect(card.band).toBe(false);
+    expect(card.inset).toBe(card.width + 36);
     expect(columnGeometry({ ...roomy, previewMark: true }).showClose).toBe(false);
   });
 
@@ -74,20 +74,17 @@ describe("canvas column geometry", () => {
     expect(g.showClose).toBe(false);
   });
 
-  // Folded, the corner is one row of icons: it grows with each of them, and the
-  // text gives way only once the row would reach it.
-  it("moves the text for the row of marks only where the row would reach it", () => {
-    const at = (canvasWidth: number, resultDocuments = 0) => columnGeometry({
+  it("measures the row by what it holds, documents included", () => {
+    const at = (resultDocuments: number, canvasWidth = 1210) => columnGeometry({
       ...roomy, planSlot: "card", observerUp: true, resultUp: true, visualUp: true, hidden: true, canvasWidth, resultDocuments,
     });
-    expect(at(1210).lane).toBe(136);
-    expect(at(1210).inset).toBe(0);
-    expect(at(1000).inset).toBe(32);
-    expect(at(600).inset).toBe(116);
+    expect(at(0).lane).toBe(136);
+    expect(at(0).band).toBe(false);
+    expect(at(0, 1031).band).toBe(true);
     // A result's mark is a stack of its documents: three at most, then "+2".
-    expect(at(1210, 1).lane).toBe(136);
-    expect(at(1210, 3).lane).toBe(158);
-    expect(at(1210, 5).lane).toBe(184);
+    expect(at(1).lane).toBe(136);
+    expect(at(3).lane).toBe(158);
+    expect(at(5).lane).toBe(184);
   });
 
   it("keeps that lane when the reader closes the column on cards", () => {

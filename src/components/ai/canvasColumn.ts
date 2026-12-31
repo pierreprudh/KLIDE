@@ -31,12 +31,14 @@ const DOCUMENT_STEP = 11;
 const DOCUMENTS_MORE = 26;
 const MARK_ROOM = 18 + 16;
 const PROSE_WIDTH = 760;
-const PROSE_GUTTER = 20;
-/** The marks come and go, so they move the text only where it would reach them. */
-function laneInset(lane: number, canvasWidth: number): number {
-  if (lane === 0 || canvasWidth === 0) return 0;
-  return Math.max(0, Math.min(lane - PROSE_GUTTER, PROSE_WIDTH + 2 * lane - canvasWidth));
-}
+
+/** What the row takes from the top of the conversation where the text would
+ *  reach it: the text starts below the icons and fades out before them. */
+export const MARK_BAND = 34;
+/** How far the column stands from the top; in a band, level with the address
+ *  bar of the app preview, which is what usually makes the canvas narrow. */
+export const COLUMN_TOP = 16;
+export const BAND_TOP = 7;
 
 export type ColumnInput = {
   /** What the plan is showing (TodoStrip reports it). */
@@ -69,10 +71,14 @@ export type ColumnGeometry = {
   width: number;
   /** A window is up: the column takes its full width. */
   cardsUp: boolean;
-  /** Only marks are up: the column takes a lane, not a panel. */
+  /** Only marks are up: the column takes a corner, not a panel. */
   marksUp: boolean;
   /** What the row of marks needs at the right of the canvas; 0 with cards up. */
   lane: number;
+  /** The text would reach that row, so the row gets a band at the top instead
+   *  of a lane down the side: it is 30px tall, and a lane as long as the
+   *  conversation pushed the text and the message box off centre for it. */
+  band: boolean;
   /** What the conversation gives up on its right. */
   inset: number;
   /** Whether to draw the column's close control. It belongs to cards: with
@@ -120,7 +126,8 @@ export function columnGeometry({ planSlot, resultUp, resultDocuments = 0, visual
     cardsUp,
     marksUp,
     lane,
-    inset: cardsUp ? width + COLUMN_MARGINS : laneInset(lane, canvasWidth),
+    band: lane > 0 && canvasWidth > 0 && canvasWidth < PROSE_WIDTH + 2 * lane,
+    inset: cardsUp ? width + COLUMN_MARGINS : 0,
     showClose: cardsUp,
     planFolded: closed,
   };
