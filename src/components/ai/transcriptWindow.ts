@@ -27,19 +27,34 @@ export function transcriptWindowStart(
 const TAIL_LINES = 90;
 const LINE_CHARS = 90;
 
+/** Tool rows count for nothing, as they are folded into one line. */
+function linesOf(message: Msg): number {
+  if (message.role !== "user" && message.role !== "assistant") return 0;
+  return message.content.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / LINE_CHARS)), 0);
+}
+
 /** Where the end of a thread starts: the last exchanges, as many as fill the
- * screen, and never past `from`, where the window itself starts. Tool rows count
- * for nothing, as they are folded into one line. */
+ * screen, and never past `from`, where the window itself starts. */
 export function transcriptTailStart(messages: readonly Msg[], from: number): number {
   let lines = 0;
   for (let i = messages.length - 1; i > from; i--) {
-    const message = messages[i];
-    if (message.role === "user" || message.role === "assistant") {
-      for (const line of message.content.split("\n")) lines += Math.max(1, Math.ceil(line.length / LINE_CHARS));
-    }
-    if (lines >= TAIL_LINES && isExchangeBoundary(message)) return i;
+    lines += linesOf(messages[i]);
+    if (lines >= TAIL_LINES && isExchangeBoundary(messages[i])) return i;
   }
   return from;
+}
+
+/** What fills the screen from a message `at` in the middle of a thread, within
+ * the part of it that is drawn. */
+export function transcriptScreen(messages: readonly Msg[], at: number, from: number, to: number): { start: number; end: number } {
+  let start = Math.min(at, to);
+  while (start > from && !isExchangeBoundary(messages[start])) start--;
+  let lines = 0;
+  for (let i = at; i < to; i++) {
+    if (i > at && lines >= TAIL_LINES && isExchangeBoundary(messages[i])) return { start, end: i };
+    lines += linesOf(messages[i]);
+  }
+  return { start, end: to };
 }
 
 /** Exclusive end of a forward page; queued prompts remain with their answer. */

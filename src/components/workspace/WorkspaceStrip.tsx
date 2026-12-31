@@ -18,10 +18,9 @@ import { openPr, runOutcomesLabel, useOutcomesOf } from "../../ipc/runOutcomes";
 import { conversationStartedAt } from "../ai/storedConversations";
 import { morph } from "../../morph";
 import { SETTINGS, useSetting } from "../../settingsStore";
-import { noteTabSwitch, transcriptFor } from "./tabSwitchMotion";
 import { setConversationDrag } from "../../conversationDrag";
 import { usePreviewBeside } from "../design/PreviewHost";
-import { useCloseButton, useShapeSlide } from "./tabMotion";
+import { SWITCH_MS, useCloseButton, useShapeSlide } from "./tabMotion";
 import { CheckIcon, CloseIcon, ErrorIcon, FolderIcon, FolderOpenIcon, NeedsYouIcon, NewTaskIcon } from "../../icons";
 
 /**
@@ -180,6 +179,12 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
   /** Until when a change of widths is easing, and must not be cut short. */
   const easing = useRef(0);
   const gliding = useRef(0);
+  /** How long the strip takes to settle: with the tab's shape on a switch, with
+   *  the drawers and the sidebar on anything that moves those. */
+  const pace = useRef(FOLD_MS);
+  const openTab = layoutKey.split("\n", 1)[0];
+  const folds = layoutKey.split("\n").slice(1).map((group) => group.split("|", 2).join("|")).join("\n");
+  const last = useRef({ openTab, folds, railCollapsed });
   /** Where the strip was last scrolled by hand, and where `reveal` last put it. */
   const byHand = useRef(0);
   const placed = useRef(0);
@@ -221,7 +226,7 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     });
     void el.offsetWidth;
     delete el.dataset.fitting;
-    if (next.cap !== before.cap || next.titled !== before.titled) easing.current = performance.now() + FOLD_MS;
+    if (next.cap !== before.cap || next.titled !== before.titled) easing.current = performance.now() + pace.current;
     apply(el, next);
   };
 
@@ -237,7 +242,7 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     if (el.dataset.prs !== undefined && !hasRoomToSpare(content.current, next)) return fit();
     if (next.cap === before.cap && next.titled === before.titled) return;
     if (next.titled !== before.titled) {
-      easing.current = performance.now() + FOLD_MS;
+      easing.current = performance.now() + pace.current;
       apply(el, next);
       return;
     }
@@ -264,12 +269,12 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
    *  from `from` than that takes. The widths ease meanwhile, so the place to
    *  stop is read again each frame. */
   const reveal = (from: number) => {
-    const start = performance.now(), begin = ref.current?.scrollLeft ?? 0;
+    const start = performance.now(), begin = ref.current?.scrollLeft ?? 0, over = pace.current;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const step = () => {
       const el = ref.current;
       const tab = el?.querySelector(".klide-ws-current")?.getBoundingClientRect();
-      const t = Math.min(1, (performance.now() - start) / FOLD_MS);
+      const t = Math.min(1, (performance.now() - start) / over);
       if (el && tab) {
         const at = el.scrollLeft - el.getBoundingClientRect().left;
         const least = tab.right + at + 2 * CORNER - el.clientWidth, most = tab.left + at - CORNER;
@@ -283,9 +288,21 @@ function useFitStrip(ref: React.RefObject<HTMLElement | null>, layoutKey: string
     gliding.current = requestAnimationFrame(step);
   };
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => { fit(); edge(); }, [layoutKey, railCollapsed]);
-  const openTab = layoutKey.split("\n", 1)[0];
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = { openTab, folds, railCollapsed };
+    const switched = was.openTab !== openTab && was.folds === folds && was.railCollapsed === railCollapsed;
+    const settleOver = (ms: number) => {
+      pace.current = ms;
+      ref.current?.style.setProperty("--ws-refit", `${ms}ms`);
+    };
+    settleOver(switched ? SWITCH_MS : FOLD_MS);
+    fit();
+    edge();
+    const after = window.setTimeout(() => settleOver(FOLD_MS), SWITCH_MS + 50);
+    return () => window.clearTimeout(after);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutKey, railCollapsed]);
   useEffect(() => {
     reveal(ref.current?.scrollLeft ?? 0);
     return () => { cancelAnimationFrame(gliding.current); gliding.current = 0; };
@@ -759,13 +776,6 @@ export function WorkspaceStrip({
                         // what it opened.
                         const tab = e.currentTarget.parentElement;
                         if (tab?.matches(":hover")) closeButton.wait(tab);
-                        if (!e.metaKey) {
-                          // Which side the new tab sits on, so the chat slides in from it.
-                          const runs = Array.from(stripRef.current?.querySelectorAll(".klide-ws-run") ?? []);
-                          const from = runs.findIndex((r) => r.getAttribute("aria-current") === "page");
-                          const to = runs.indexOf(e.currentTarget);
-                          noteTabSwitch(from >= 0 && to < from ? "left" : "right", transcriptFor(primaryId));
-                        }
                         onOpenConversation(c, e.metaKey);
                       }}
                       onKeyDown={(e) => {

@@ -280,8 +280,12 @@ export function FocusMode({
     window.addEventListener(CONVERSATIONS_CHANGED_EVENT, reload);
     return () => window.removeEventListener(CONVERSATIONS_CHANGED_EVENT, reload);
   }, []);
+  // A task just sent rises into its chat, once. A conversation opened from its
+  // tab or the sidebar is simply there, as when switching between two.
+  const [sent, setSent] = useState(false);
   useEffect(() => {
     setConvos(loadConversations<Conversation>());
+    if (!chatActive) setSent(false);
   }, [chatActive]);
 
   const projectName = activeProjectRoot ? basename(activeProjectRoot) : null;
@@ -391,7 +395,7 @@ export function FocusMode({
           />
         ) : chatActive ? (
           <div
-            className="klide-focus-chat-in"
+            className={sent ? "klide-focus-chat-in" : undefined}
             style={{
               flex: 1,
               minHeight: 0,
@@ -415,7 +419,10 @@ export function FocusMode({
             // last row fills — three resume cards left a hole in the row.
             recent={projectConvos.slice(0, 4)}
             onOpenConversation={openHistoryConversation}
-            onSubmit={onSubmit}
+            onSubmit={(...task) => {
+              setSent(true);
+              return onSubmit(...task);
+            }}
             controls={composerControls}
           />
         )}
