@@ -8,7 +8,7 @@ import { GAP } from "../../gap";
 import { relativeTimeLong } from "../../time";
 import { GithubMarkdown } from "./GithubMarkdown";
 
-const PR_STATUS: Record<PullRequest["badge"], { color: string; label: string }> = {
+export const PR_STATUS: Record<PullRequest["badge"], { color: string; label: string }> = {
   open: { color: "var(--success)", label: "Open" },
   merged: { color: "var(--accent-strong)", label: "Merged" },
   closed: { color: "var(--danger)", label: "Closed" },
@@ -70,81 +70,45 @@ function GlyphCommitNode() {
   );
 }
 
-// One row of the conversation timeline: a node (avatar / commit glyph) at the
-// top of a fixed gutter, with a connector that drops from *below* the node to
-// the next row — so the rail visibly stops around each node instead of running
-// through it. `last` omits the trailing connector.
-const TL_NODE_TOP = 3;
-const TL_NODE = 20;
-const TL_GAP = 6;
-export const TL_ROW_GAP = 14;
-function TimelineRow({ node, children, last }: { node: ReactNode; children: ReactNode; last?: boolean }) {
+// One moment of the timeline: who or what, then what happened. Space keeps the
+// rows apart; there is no rail between them.
+const TL_ROW_GAP = 18;
+function TimelineRow({ node, children }: { node: ReactNode; children: ReactNode }) {
   return (
-    <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-      <div style={{ width: 22, flexShrink: 0, position: "relative", alignSelf: "stretch" }}>
-        {!last && (
-          <span
-            aria-hidden
-            style={{
-              position: "absolute", left: 10, width: 1, background: "var(--border)",
-              // Start below this node and stop above the next one, so there's a
-              // gap around BOTH ends of the connector, not just the bottom.
-              top: TL_NODE_TOP + TL_NODE + TL_GAP,
-              bottom: -(TL_ROW_GAP + TL_NODE_TOP - TL_GAP),
-            }}
-          />
-        )}
-        <div style={{ position: "absolute", top: TL_NODE_TOP, left: "50%", transform: "translateX(-50%)" }}>{node}</div>
-      </div>
+    <div style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: "var(--fs-base)", lineHeight: "20px" }}>
+      <div style={{ width: 20, height: 20, flexShrink: 0, display: "grid", placeItems: "center", color: "var(--fg-dim)" }}>{node}</div>
       <div style={{ minWidth: 0, flex: 1 }}>{children}</div>
     </div>
   );
 }
-
-// A small commit node — sits on the rail like GitHub's commit dots.
-function CommitNode() {
-  return (
-    <span
-      style={{
-        width: 20, height: 20, borderRadius: "50%", flexShrink: 0,
-        display: "grid", placeItems: "center",
-        background: "var(--bg-elevated)", border: "var(--hairline)",
-        color: "var(--fg-subtle)",
-      }}
-    >
-      <GlyphCommitNode />
-    </span>
-  );
-}
+const When = ({ at, nowMs }: { at: number; nowMs: number }) =>
+  <span style={{ marginLeft: "auto", paddingLeft: 8, fontSize: "var(--fs-xs)", color: "var(--fg-dim)", whiteSpace: "nowrap" }}>{relativeTimeLong(at, nowMs)}</span>;
 
 // A flat conversation entry: author and time above the markdown, no nested card.
 function TimelineCard({ author, action, at, nowMs, children }: {
   author: string; action: string; at: number; nowMs: number; children: ReactNode;
 }) {
   return (
-    <div style={{ minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 6, padding: "1px 0 5px" }}>
-        <span style={{ fontSize: 12, fontWeight: 650, color: "var(--fg-strong)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{author}</span>
-        <span style={{ fontSize: 11.5, color: "var(--fg-subtle)" }}>{action}</span>
-        <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--fg-dim)", whiteSpace: "nowrap" }}>{relativeTimeLong(at, nowMs)}</span>
+    <>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+        <span style={{ fontWeight: 600, color: "var(--fg-strong)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{author}</span>
+        <span style={{ color: "var(--fg-subtle)", whiteSpace: "nowrap" }}>{action}</span>
+        <When at={at} nowMs={nowMs} />
       </div>
-      {/* minWidth:0 lets code blocks scroll internally; wrapping catches long
-          tokens/URLs so the card never widens past the pane and spills off-screen. */}
-      {children && <div style={{ minWidth: 0, padding: 0, fontSize: 12.5, lineHeight: 1.6, color: "var(--fg)", overflowWrap: "anywhere", wordBreak: "break-word" }}>{children}</div>}
-    </div>
+      {/* minWidth:0 lets code blocks scroll internally, so nothing widens the pane. */}
+      {children && <div style={{ minWidth: 0, marginTop: 4 }}>{children}</div>}
+    </>
   );
 }
 
-/** What one moment of the conversation shows beside the rail. */
+/** What one moment of the conversation shows beside its mark. */
 function eventRow(e: PrTimelineEvent, nowMs: number): { node: ReactNode; content: ReactNode } {
   if (e.kind === "commit") return {
-    node: <CommitNode />,
+    node: <GlyphCommitNode />,
     content: (
-      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, minHeight: 20 }}>
-        <span title={e.commit.headline} style={{ flex: 1, minWidth: 0, fontFamily: "var(--font-mono)", fontSize: 11.5, color: "var(--fg-subtle)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {e.commit.headline}
-        </span>
-        <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-dim)", flexShrink: 0 }}>{e.commit.shortHash}</span>
+      <div title={`${e.commit.shortHash} ${e.commit.headline}`} style={{ display: "flex", alignItems: "baseline", minWidth: 0 }}>
+        <span style={{ minWidth: 0, color: "var(--fg-subtle)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.commit.headline}</span>
+        <When at={e.at} nowMs={nowMs} />
       </div>
     ),
   };
@@ -155,12 +119,12 @@ function eventRow(e: PrTimelineEvent, nowMs: number): { node: ReactNode; content
       node: <GhAvatar login={first.author} size={20} />,
       content: (
         <TimelineCard author={first.author} action={e.thread.resolved ? "commented, resolved" : "commented"} at={e.at} nowMs={nowMs}>
-          <div title={where} style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-dim)", marginBottom: 4 }}>{where}</div>
+          <div title={where} style={{ fontSize: "var(--fs-xs)", color: "var(--fg-dim)", marginBottom: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{where}</div>
           <div style={{ opacity: e.thread.resolved ? 0.6 : 1 }}>
             <GithubMarkdown text={first.body} />
             {replies.map((reply, i) => (
               <div key={i} style={{ marginTop: 8 }}>
-                <span style={{ fontSize: 12, fontWeight: 650, color: "var(--fg-strong)" }}>{reply.author}</span>
+                <span style={{ fontWeight: 600, color: "var(--fg-strong)" }}>{reply.author}</span>
                 <GithubMarkdown text={reply.body} />
               </div>
             ))}
@@ -183,29 +147,29 @@ const REVIEW_ACTION: Record<string, string> = {
   APPROVED: "approved", CHANGES_REQUESTED: "asked for changes", COMMENTED: "reviewed", DISMISSED: "reviewed, since dismissed",
 };
 
-/** Commits, comments and reviews in the order they happened, on one rail. */
-export function PRActivity({ events, nowMs }: { events: PrTimelineEvent[]; nowMs: number }) {
-  return <>{events.map((e, i) => {
-    const { node, content } = eventRow(e, nowMs);
-    return <TimelineRow key={`${e.kind}${i}`} node={node} last={i === events.length - 1}>{content}</TimelineRow>;
-  })}</>;
+/** Commits, comments and reviews in the order they happened. */
+export function PRActivity({ events, nowMs, children }: { events: PrTimelineEvent[]; nowMs: number; children?: ReactNode }) {
+  return <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: TL_ROW_GAP }}>
+    {children}
+    {events.map((e, i) => {
+      const { node, content } = eventRow(e, nowMs);
+      return <TimelineRow key={`${e.kind}${i}`} node={node}>{content}</TimelineRow>;
+    })}
+  </div>;
 }
 
-// GitHub-style conversation: the opening description, then everything since,
-// threaded on a single rail.
+// GitHub-style conversation: the opening description, then everything since.
 export function PRTimeline({ detail, nowMs }: { detail: PullRequestDetails; nowMs: number }) {
   const events = useMemo(() => mergePrTimeline(detail), [detail]);
   const body = detail.body?.trim();
   return (
-    <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: TL_ROW_GAP }}>
-      {/* Opening = the PR description. */}
-      <TimelineRow node={<GhAvatar login={detail.author} size={20} />} last={events.length === 0}>
+    <PRActivity events={events} nowMs={nowMs}>
+      <TimelineRow node={<GhAvatar login={detail.author} size={20} />}>
         <TimelineCard author={detail.author} action="opened" at={detail.createdAtMs} nowMs={nowMs}>
-          {body ? <GithubMarkdown text={body} /> : <span style={{ color: "var(--fg-subtle)", fontStyle: "italic" }}>No description</span>}
+          {body ? <GithubMarkdown text={body} /> : <span style={{ color: "var(--fg-subtle)" }}>No description</span>}
         </TimelineCard>
       </TimelineRow>
-      <PRActivity events={events} nowMs={nowMs} />
-    </div>
+    </PRActivity>
   );
 }
 

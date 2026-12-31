@@ -66,7 +66,7 @@ export function mergePrTimeline(
     ...detail.commits.map((c) => ({ kind: "commit" as const, at: c.createdAtMs, commit: c })),
     ...detail.commentThread.map((c) => ({ kind: "comment" as const, at: c.createdAtMs, comment: c })),
     ...(detail.reviews ?? []).map((r) => ({ kind: "review" as const, at: r.createdAtMs, review: r })),
-    ...(detail.threads ?? []).map((t) => ({ kind: "thread" as const, at: t.comments[0]?.createdAtMs ?? 0, thread: t })),
+    ...(detail.threads ?? []).filter((t) => t.comments.length > 0).map((t) => ({ kind: "thread" as const, at: t.comments[0].createdAtMs, thread: t })),
   ];
   // Stable sort: a commit and a comment with the same timestamp keep
   // commits-first order, matching the input concatenation above.

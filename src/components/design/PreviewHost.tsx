@@ -61,7 +61,7 @@ export function PreviewHost({ children }: { children: ReactNode }) {
       </>;
       return pages.tabs.map(tab => {
         const front = tab.id === pages.active;
-        if (tab.pr) return <PrPane key={`${key}#${tab.id}`} workspaceRoot={session.workspaceRoot} right={session.right} expanded={session.expanded} pr={tab.pr} agent={binding?.agent}
+        if (tab.pr) return <PrPane key={`${key}#${tab.pr.repo}#${tab.pr.number}`} workspaceRoot={session.workspaceRoot} right={session.right} expanded={session.expanded} pr={tab.pr} agent={binding?.agent}
           open={open && front} behind={open && !front} swap={swap} tabs={row}
           availableWidth={binding?.availableWidth} onWidth={front ? binding?.onWidth : undefined} onSend={binding?.onSend ?? noop}
           onTitle={title => turn(p => withTitle(p, tab.id, title))}

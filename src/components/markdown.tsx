@@ -897,6 +897,7 @@ function renderProse(text: string, keyBase: string, options?: MarkdownOptions): 
         return (
           <li
             key={`${keyBase}-li-${k}-${i}`}
+            data-done={done || undefined}
             style={{
               display: "flex",
               alignItems: "flex-start",
@@ -965,6 +966,7 @@ function renderProse(text: string, keyBase: string, options?: MarkdownOptions): 
       blocks.push(
         <ul
           key={`${keyBase}-tasks-${k++}`}
+          className="klide-md-tasks"
           style={{ margin: "4px 0", paddingLeft: 0, listStyle: "none" }}
         >
           {items}
@@ -1149,6 +1151,7 @@ function renderProse(text: string, keyBase: string, options?: MarkdownOptions): 
         <div
           key={`${keyBase}-h-${k++}`}
           className="klide-md-heading"
+          data-level={level}
           style={{
             fontWeight: weight,
             fontSize: size,

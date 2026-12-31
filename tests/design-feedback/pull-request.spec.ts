@@ -18,7 +18,7 @@ test("a pull request link opens beside the conversation", async ({ page }) => {
   await expect(page.getByRole("tab", { name: "Fit the weekly chart on small screens" })).toHaveAttribute("aria-selected", "true");
   const chat = await page.getByRole("link", { name: /PR #936/ }).boundingBox(), card = await pane(page).boundingBox();
   expect(chat!.x + chat!.width).toBeLessThan(card!.x);
-  await pane(page).getByRole("button", { name: /^Checks/ }).click();
+  await pane(page).getByRole("button", { name: "1 of 3 failed" }).click();
   await expect(pane(page).getByText("Mobile layout")).toBeVisible();
   await pane(page).getByRole("tab", { name: /^Changes/ }).click();
   await expect(pane(page).getByText("src/analytics/traffic.css")).toBeVisible();
@@ -50,12 +50,19 @@ test("the app and the pull request share one pane", async ({ page }) => {
   await expect(pane(page)).toBeVisible();
 });
 
-for (const width of [900, 1000, 1440]) test(`no status is cut at ${width} px`, async ({ page }) => {
+test("everything in the way is one turn, and Merge waits for it", async ({ page }) => {
+  await start(page, "pr=conflict");
+  await expect(pane(page).getByText("Conflicts with main")).toBeVisible();
+  await expect(pane(page).getByRole("button", { name: "Merge", exact: true })).toHaveCount(0);
+  await expect(pane(page).getByRole("button", { name: /^Fix with/ })).toHaveCount(1);
+});
+
+for (const width of [900, 1000, 1440]) test(`no fact is cut at ${width} px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 800 });
   await start(page, "pr=conflict");
-  const broken = await pane(page).locator(".klide-pr-row > *").evaluateAll(parts => parts.filter(el => {
-    const row = el.parentElement!.getBoundingClientRect(), box = el.getBoundingClientRect();
-    return box.height > 32 || box.left < row.left - 1 || box.right > row.right + 1;
+  const broken = await pane(page).locator(".klide-pr-facts section > *, .klide-pr-facts > button").evaluateAll(parts => parts.filter(el => {
+    const all = el.closest(".klide-pr-facts")!.getBoundingClientRect(), box = el.getBoundingClientRect();
+    return box.height > 32 || box.left < all.left - 1 || box.right > all.right + 1 || el.scrollWidth > el.clientWidth + 1;
   }).map(el => el.textContent));
   expect(broken).toEqual([]);
 });

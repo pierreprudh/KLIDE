@@ -5,7 +5,6 @@
 import { createContext } from "react";
 import { formatDiffComment, type DiffLineComment } from "./diffComments";
 import type { PullRequestDetails } from "./ipc/git";
-import { prCheckPresentation } from "./gitReview";
 
 export type PullRequestRef = { /** "owner/name" */ repo: string; number: number };
 
@@ -36,18 +35,18 @@ const plain = (name: string) => (/^[\w./-]{1,120}$/.test(name) ? `\`${name}\`` :
 const where = (pr: Named) =>
   `Work on its own branch${plain(pr.headRef) ? `, ${plain(pr.headRef)}` : ""}. If that is not the branch checked out here, use a separate git worktree and leave this one as it is.`;
 
-export function fixChecksTask(pr: Named, checks: PullRequestDetails["checks"]): string {
-  const failed = (checks ?? []).filter(c => prCheckPresentation(c.state).tone === "attention")
-    .map(c => c.name.replace(/[^\w ./()-]+/g, " ").trim().slice(0, 80)).filter(Boolean);
-  return `Fix the failing checks on ${pullRequestUrl(pr)}${failed.length ? `: ${failed.join(", ")}` : ""}. Read their logs with \`gh\` first, then make the smallest change that fixes the cause, run the check here if you can, commit and push. ${where(pr)}`;
-}
+/** What keeps a pull request from being merged, as far as an agent can help. */
+export type PrTrouble = { conflicts: boolean; review: boolean; failing: string[] };
 
-export function addressReviewTask(pr: Named): string {
-  return `Go through the review on ${pullRequestUrl(pr)}. Read the reviews and the unresolved comments with \`gh\`. Fix what is right, commit and push, and tell me what you disagree with instead of changing it. Do not reply on GitHub. ${where(pr)}`;
-}
-
-export function resolveConflictsTask(pr: Named): string {
-  return `${pullRequestUrl(pr)} conflicts with ${plain(pr.baseRef) ?? "its base branch"}. Merge the base branch into it, resolve the conflicts so that both changes keep working, run the tests, commit and push. Do not rewrite its history. ${where(pr)}`;
+/** One turn for all of it: three turns would work on the same branch at once. */
+export function fixTask(pr: Named, { conflicts, review, failing }: PrTrouble): string {
+  const names = failing.map(name => name.replace(/[^\w ./()-]+/g, " ").trim().slice(0, 80)).filter(Boolean);
+  const jobs = [
+    conflicts && `- It conflicts with ${plain(pr.baseRef) ?? "its base branch"}. Merge the base branch into it and resolve the conflicts so that both changes keep working. Do not rewrite its history.`,
+    review && "- Its review is open. Read the reviews and the unresolved comments with `gh`. Fix what is right, and tell me what you disagree with instead of changing it. Do not reply on GitHub.",
+    failing.length > 0 && `- Checks fail${names.length ? `: ${names.join(", ")}` : ""}. Read their logs with \`gh\` first, then make the smallest change that fixes the cause.`,
+  ].filter(Boolean);
+  return `Get ${pullRequestUrl(pr)} ready to merge, without merging it.\n\n${jobs.join("\n")}\n\nRun the checks here if you can, then commit and push. ${where(pr)}`;
 }
 
 export function lineCommentTask(pr: Named, comment: DiffLineComment): string {

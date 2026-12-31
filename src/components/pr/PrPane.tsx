@@ -3,14 +3,14 @@
 // and never changes the code itself. What needs work goes to the conversation's
 // agent as a turn you can see; what is yours to decide (ready, merge, a
 // comment) is a button here.
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type UIEvent } from "react";
 import { confirmAction } from "../../confirmAction";
 import { errMessage } from "../../errors";
 import { openExternal } from "../../externalLink";
-import { mergePrTimeline, prCheckPresentation, prCheckSummary, prReadinessSignals, type PrSignalTone } from "../../gitReview";
-import { ChevronIcon, MoreIcon, PaneExpandIcon } from "../../icons";
+import { mergePrTimeline, prCheckPresentation, prCheckSummary } from "../../gitReview";
+import { ChevronIcon, MoreIcon, PaneExpandIcon, PullRequestIcon } from "../../icons";
 import { gitPrComment, gitPrDiff, gitPrExtras, gitPrMerge, gitPrReady, gitPrView, type PrExtras, type PrMergeMethod, type PullRequestDetails } from "../../ipc/git";
-import { addressReviewTask, fixChecksTask, lineCommentTask, pullRequestUrl, resolveConflictsTask, type PullRequestRef } from "../../pullRequest";
+import { fixTask, lineCommentTask, pullRequestUrl, type PullRequestRef } from "../../pullRequest";
 import { relativeTimeLong } from "../../time";
 import { notify } from "../../toast";
 import { parseRemotePatch } from "../ai/remoteChanges";
@@ -18,8 +18,9 @@ import { ContextMenu } from "../ContextMenu";
 import { PaneFrame, usePaneFrame, type PanePlace } from "../design/PaneFrame";
 import { DiffView } from "../diffView";
 import { SegmentedTabs } from "../SegmentedTabs";
+import { SiteIcon } from "../siteIcon";
 import { GithubMarkdown } from "./GithubMarkdown";
-import { GhAvatar, PRActivity, PRBadge, PRCheckResult, readinessColor, TL_ROW_GAP } from "./prParts";
+import { GhAvatar, PR_STATUS, PRActivity } from "./prParts";
 import "./prPane.css";
 
 type Props = PanePlace & {
@@ -42,6 +43,12 @@ export function PrPane({ workspaceRoot, pr, agent = "Kit", onSend, onTitle, open
   const [view, setView] = useState<"overview" | "changes">("overview");
   const [menu, setMenu] = useState<{ x: number; y: number; fromKeyboard: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  // The bar is part of the page until something slides under it.
+  const [under, setUnder] = useState({ overview: false, changes: false });
+  const slid = (which: "overview" | "changes") => (e: UIEvent<HTMLElement>) => {
+    const now = e.currentTarget.scrollTop > 0;
+    setUnder(before => before[which] === now ? before : { ...before, [which]: now });
+  };
   const url = pullRequestUrl(pr);
   const title = detail?.title;
   const say = useRef(onTitle);
@@ -81,27 +88,26 @@ export function PrPane({ workspaceRoot, pr, agent = "Kit", onSend, onTitle, open
   const live = detail?.badge === "open" || detail?.badge === "draft";
   // Without GitHub's word on it, the button stays: GitHub itself refuses.
   const mayMerge = extras?.canMerge ?? true, mayUpdate = extras?.canUpdate ?? true;
-  const blocked = detail?.mergeable === "CONFLICTING" ? `It conflicts with ${detail.baseRef}`
-    : detail?.mergeState === "BLOCKED" ? "This repository's rules are not met yet" : null;
+  // While GitHub would refuse, there is no button: the facts say why.
+  const ready = detail?.badge === "open" && detail.mergeable !== "CONFLICTING" && detail.mergeState !== "BLOCKED";
 
   return (
     <PaneFrame pane={pane} label={`Pull request #${pr.number}`} open={open} behind={place.behind} swap={place.swap} tabs={place.tabs}>
-      <div className="klide-preview-bar">
+      <div className="klide-preview-bar klide-pr-bar" data-under={under[view] || undefined}>
         <SegmentedTabs value={view} onChange={setView} margin="0" options={[
           { id: "overview", label: "Overview" },
           { id: "changes", label: <>Changes{detail && <span className="klide-pr-lines"><b>+{detail.additions}</b> <i>−{detail.deletions}</i></span>}</> },
         ]} />
         <span style={{ flex: 1 }} />
-        {detail?.badge === "draft" && mayUpdate && <button type="button" className="klide-button klide-button-primary klide-pr-main" disabled={busy}
-          onClick={() => void act("mark ready", () => gitPrReady(workspaceRoot, pr.number, pr.repo))}>Mark ready</button>}
-        {detail?.badge === "open" && mayMerge && <button type="button" className="klide-button klide-button-primary klide-pr-main" disabled={busy || !!blocked}
-          title={blocked ?? undefined} onClick={() => void merge(detail)}>{MERGE[method]}</button>}
         <button type="button" className="klide-ws-icon" aria-label="More" title="More" onClick={e => {
           const at = e.currentTarget.getBoundingClientRect();
           setMenu({ x: at.right, y: at.bottom + 6, fromKeyboard: e.detail === 0 });
         }}><MoreIcon size={17} /></button>
         <button type="button" className="klide-ws-icon" aria-label={expanded ? "Back beside the conversation" : "Expand"} title={expanded ? "Back beside the conversation" : "Expand"}
           onClick={() => onExpanded?.(!expanded)}><PaneExpandIcon expanded={expanded} size={16} /></button>
+        {detail?.badge === "draft" && mayUpdate && <button type="button" className="klide-button klide-button-primary" disabled={busy}
+          onClick={() => void act("mark ready", () => gitPrReady(workspaceRoot, pr.number, pr.repo))}>Mark ready</button>}
+        {ready && mayMerge && <button type="button" className="klide-button klide-button-primary" disabled={busy} onClick={() => void merge(detail)}>{MERGE[method]}</button>}
         <i className="klide-preview-progress" data-on={!detail && !error || busy || undefined} aria-hidden />
       </div>
       {menu && <ContextMenu {...menu} align="end" onClose={() => setMenu(null)} items={[
@@ -116,25 +122,24 @@ export function PrPane({ workspaceRoot, pr, agent = "Kit", onSend, onTitle, open
           <button type="button" className="klide-button klide-button-secondary" onClick={() => void reload()}>Try again</button>
         </div> : <div className="klide-preview-empty" data-late role="status">Reading #{pr.number}</div>}
       </div> : <>
-        <div className="klide-pr-scroll" hidden={view !== "overview"}>
+        <div className="klide-pr-scroll" hidden={view !== "overview"} onScroll={slid("overview")}>
           <article className="klide-pr-page">
             <header>
               <h1>{detail.title}</h1>
-              <p className="klide-pr-meta">
-                <PRBadge badge={detail.badge} /><span>#{pr.number}</span><span>{detail.author}, {relativeTimeLong(detail.createdAtMs, now)}</span>
-                <span className="klide-pr-branch" title={`${detail.headRef} into ${detail.baseRef}`}>{detail.headRef}<span aria-label="into"> → </span>{detail.baseRef}</span>
-              </p>
+              <p>{detail.author} opened it {relativeTimeLong(detail.createdAtMs, now)}</p>
               {error && <p className="klide-pr-stale" role="status">Could not refresh: {error}</p>}
             </header>
-            <Standing detail={detail} extras={extras} agent={agent} live={live} mayUpdate={mayUpdate} onAsk={ask} pr={pr} />
-            <section className="klide-pr-body" aria-label="Description">
-              {detail.body.trim() ? <GithubMarkdown text={detail.body} /> : <p className="klide-pr-quiet">No description</p>}
-            </section>
-            <Activity detail={detail} extras={extras} now={now} />
-            <Comment onSend={comment} busy={busy} />
+            <Facts detail={detail} extras={extras} agent={agent} may={live && mayUpdate} onAsk={ask} pr={pr} />
+            <div className="klide-pr-text">
+              <section aria-label="Description">
+                {detail.body.trim() ? <GithubMarkdown text={detail.body} /> : <p className="klide-pr-quiet">No description</p>}
+              </section>
+              <Activity detail={detail} extras={extras} now={now} />
+              <Comment onSend={comment} busy={busy} />
+            </div>
           </article>
         </div>
-        <Changes shown={view === "changes"} live={open} root={workspaceRoot} pr={pr} detail={detail} agent={agent} narrow={pane.width < 620} onAsk={ask} />
+        <Changes shown={view === "changes"} onScroll={slid("changes")} live={open} root={workspaceRoot} pr={pr} detail={detail} agent={agent} narrow={pane.width < 620} onAsk={ask} />
       </>}
     </PaneFrame>
   );
@@ -178,83 +183,79 @@ function usePullRequest(root: string, { repo, number }: PullRequestRef, open: bo
   return { detail, extras: read?.extras ?? null, error, now, reload };
 }
 
-/** Where it stands, one line each, with the one thing to do about it. */
-function Standing({ detail, extras, agent, live, mayUpdate, pr, onAsk }: {
-  detail: PullRequestDetails; extras: PrExtras | null; agent: string; live: boolean; mayUpdate: boolean; pr: PullRequestRef; onAsk: (task: string) => void;
+/** Where it stands, said once and quietly beside the text. Only what is in the
+ *  way has colour, and one button hands all of that to the agent. */
+function Facts({ detail, extras, agent, may, pr, onAsk }: {
+  detail: PullRequestDetails; extras: PrExtras | null; agent: string; may: boolean; pr: PullRequestRef; onAsk: (task: string) => void;
 }) {
-  const [checks, review] = prReadinessSignals(detail);
-  const [checksOpen, setChecksOpen] = useState(false);
-  const named = { ...pr, headRef: detail.headRef, baseRef: detail.baseRef };
-  const failing = (detail.checks ?? []).some(c => prCheckPresentation(c.state).tone === "attention");
-  const toResolve = extras?.threads.filter(t => !t.resolved).length ?? 0;
+  const [allChecks, setAllChecks] = useState(false);
+  const status = PR_STATUS[detail.badge];
+  const live = detail.badge === "open" || detail.badge === "draft";
+  const conflicts = live && detail.mergeable === "CONFLICTING";
+  const waits = detail.badge !== "open" || conflicts ? null
+    : detail.mergeState === "BLOCKED" ? "Its rules are not met yet" : detail.mergeState === "BEHIND" ? `Behind ${detail.baseRef}` : null;
+
   const reviewers = [...new Set([...(detail.requestedReviewers ?? []), ...detail.reviewedBy])];
-  const merging = mergeLine(detail);
-  const does = live && mayUpdate;
-  const list = [...(detail.checks ?? [])].sort((a, b) => rank(a.state) - rank(b.state));
+  const verdict = { APPROVED: "Approved", CHANGES_REQUESTED: "Changes requested" }[detail.reviewDecision] ?? (detail.requestedReviewers?.length ? "Waiting" : reviewers.length ? "Commented" : "Needs a review");
+  const toResolve = extras?.threads.filter(t => !t.resolved).length ?? 0;
+  const reviewed = reviewers.length > 0 || toResolve > 0 || detail.reviewDecision === "REVIEW_REQUIRED";
+
+  const checks = [...(detail.checks ?? [])].sort((a, b) => rank(a.state) - rank(b.state));
+  const failing = checks.filter(c => prCheckPresentation(c.state).tone === "attention");
+  const running = checks.filter(c => prCheckPresentation(c.state).tone === "quiet");
+
+  const trouble = { conflicts, review: live && (toResolve > 0 || detail.reviewDecision === "CHANGES_REQUESTED"), failing: failing.map(c => c.name) };
   return (
-    <section className="klide-pr-standing" aria-label="Status">
-      <div className="klide-pr-row">
-        {list.length > 0
-          ? <button type="button" className="klide-pr-fold" aria-expanded={checksOpen} aria-label={`Checks: ${checks.value}`} onClick={() => setChecksOpen(!checksOpen)}>Checks <ChevronIcon open={checksOpen} size={12} /></button>
-          : <span>Checks</span>}
-        <PRCheckResult checks={detail.checks} />
-        {does && failing && <Ask agent={agent} verb="Fix" onClick={() => onAsk(fixChecksTask(named, detail.checks))} />}
-      </div>
-      {checksOpen && <ul className="klide-pr-checks">{list.map((check, i) => {
-        const state = prCheckPresentation(check.state);
-        return <li key={i}>
-          <span>{check.name || "Unnamed check"}</span>
-          {check.url
-            ? <button type="button" title="Open its log on GitHub" onClick={() => void openExternal(check.url!)} style={{ color: readinessColor(state.tone) }}>{state.label}</button>
-            : <span style={{ color: readinessColor(state.tone) }}>{state.label}</span>}
-        </li>;
-      })}</ul>}
-      <div className="klide-pr-row">
-        <span className="klide-pr-who">Review{reviewers.length > 0 && <span title={reviewers.join(", ")}>{reviewers.slice(0, 3).map(login => <GhAvatar key={login} login={login} size={18} />)}</span>}</span>
-        <Value tone={toResolve ? "attention" : review.tone}>{review.value === "Done" ? "Approved" : review.value}{toResolve > 0 && <span>{toResolve} open {toResolve === 1 ? "comment" : "comments"}</span>}</Value>
-        {does && (toResolve > 0 || detail.reviewDecision === "CHANGES_REQUESTED") && <Ask agent={agent} verb="Address" onClick={() => onAsk(addressReviewTask(named))} />}
-      </div>
-      {live && <div className="klide-pr-row">
-        <span>Merging</span>
-        <Value tone={merging.tone}>{merging.value}</Value>
-        {does && detail.mergeable === "CONFLICTING" && <Ask agent={agent} verb="Resolve" onClick={() => onAsk(resolveConflictsTask(named))} />}
-      </div>}
-    </section>
+    <aside className="klide-pr-facts" aria-label="Status">
+      <Fact name="Status">
+        <span><PullRequestIcon size={15} style={{ color: status.color }} />{status.label}</span>
+        <button type="button" title="Open on GitHub" onClick={() => void openExternal(pullRequestUrl(pr))}><SiteIcon href={pullRequestUrl(pr)} size={15} />#{pr.number}</button>
+        {conflicts && <span className="klide-pr-wrong">Conflicts with {detail.baseRef}</span>}
+        {waits && <span>{waits}</span>}
+      </Fact>
+      {reviewed ? <Fact name="Review">
+        <span title={reviewers.join(", ") || undefined}>{reviewers.slice(0, 3).map(login => <GhAvatar key={login} login={login} size={15} />)}{verdict}</span>
+        {toResolve > 0 && <span>{toResolve} open {toResolve === 1 ? "comment" : "comments"}</span>}
+      </Fact> : <Fact name="No reviewers" />}
+      {checks.length > 0 ? <Fact name="Checks">
+        <button type="button" aria-expanded={allChecks} className={failing.length ? "klide-pr-wrong" : undefined} onClick={() => setAllChecks(!allChecks)}>
+          {failing.length ? `${failing.length} of ${checks.length} failed` : running.length ? `${running.length} of ${checks.length} running` : `${checks.length} passed`}
+          <ChevronIcon open={allChecks} size={11} />
+        </button>
+        {allChecks && <ul>{checks.map((check, i) => {
+          const state = prCheckPresentation(check.state), name = check.name || "Unnamed check";
+          const line = <><span title={name}>{name}</span><span className={state.tone === "attention" ? "klide-pr-wrong" : undefined}>{state.label}</span></>;
+          return <li key={i}>{check.url ? <button type="button" title="Open its log on GitHub" onClick={() => void openExternal(check.url!)}>{line}</button> : line}</li>;
+        })}</ul>}
+      </Fact> : <Fact name="No checks" />}
+      {may && (trouble.conflicts || trouble.review || trouble.failing.length > 0)
+        && <Ask agent={agent} onClick={() => onAsk(fixTask({ ...pr, headRef: detail.headRef, baseRef: detail.baseRef }, trouble))} />}
+    </aside>
   );
 }
 const rank = (state: string) => ["attention", "quiet", "success", "muted"].indexOf(prCheckPresentation(state).tone);
 
-function mergeLine({ mergeable, mergeState, baseRef, isDraft }: PullRequestDetails): { value: string; tone: PrSignalTone } {
-  if (mergeable === "CONFLICTING") return { value: `Conflicts with ${baseRef}`, tone: "attention" };
-  if (isDraft) return { value: "Still a draft", tone: "quiet" };
-  if (mergeable !== "MERGEABLE") return { value: "GitHub is checking", tone: "quiet" };
-  if (mergeState === "BLOCKED") return { value: "Waiting for this repository's rules", tone: "quiet" };
-  if (mergeState === "BEHIND") return { value: `Behind ${baseRef}`, tone: "quiet" };
-  return { value: "No conflicts", tone: "muted" };
+function Fact({ name, children }: { name: string; children?: ReactNode }) {
+  return <section><h2>{name}</h2>{children}</section>;
 }
 
-function Value({ tone, children }: { tone: PrSignalTone; children: ReactNode }) {
-  return <span className="klide-pr-value" style={{ color: readinessColor(tone) }}>{children}</span>;
-}
-
-/** Hands the row's problem to the agent, once: a second click would ask twice. */
-function Ask({ agent, verb, onClick }: { agent: string; verb: string; onClick: () => void }) {
+/** Once pressed it rests a while: GitHub shows the result only after a push. */
+function Ask({ agent, onClick }: { agent: string; onClick: () => void }) {
   const [asked, setAsked] = useState(false);
   useEffect(() => {
     if (!asked) return;
     const timer = window.setTimeout(() => setAsked(false), 10_000);
     return () => window.clearTimeout(timer);
   }, [asked]);
-  return <button type="button" className="klide-button klide-button-secondary klide-pr-ask" disabled={asked} aria-label={asked ? `Asked ${agent}` : `${verb} with ${agent}`} title={`${verb} with ${agent}`}
-    onClick={() => { setAsked(true); onClick(); }}>{asked ? "Asked" : verb}<span className="klide-pr-agent">&nbsp;{asked ? agent : `with ${agent}`}</span></button>;
+  return <button type="button" className="klide-button klide-button-ghost" disabled={asked} onClick={() => { setAsked(true); onClick(); }}>{asked ? `Asked ${agent}` : `Fix with ${agent}`}</button>;
 }
 
 function Activity({ detail, extras, now }: { detail: PullRequestDetails; extras: PrExtras | null; now: number }) {
   const events = useMemo(() => mergePrTimeline({ ...detail, threads: extras?.threads }), [detail, extras]);
   if (events.length === 0) return null;
-  return <section aria-label="Activity">
+  return <section aria-label="Activity" className="klide-pr-activity">
     <h2>Activity</h2>
-    <div style={{ display: "flex", flexDirection: "column", gap: TL_ROW_GAP }}><PRActivity events={events} nowMs={now} /></div>
+    <PRActivity events={events} nowMs={now} />
   </section>;
 }
 
@@ -267,13 +268,13 @@ function Comment({ onSend, busy }: { onSend: (body: string) => Promise<boolean>;
   return <form className="klide-pr-comment" onSubmit={e => void send(e)}>
     <textarea rows={1} value={text} placeholder="Leave a comment on GitHub" aria-label="Comment on GitHub" onChange={e => setText(e.target.value)}
       onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }} />
-    <button type="submit" className="klide-button klide-button-secondary klide-pr-ask" disabled={busy || !text.trim()}>Comment</button>
+    {text.trim() && <button type="submit" className="klide-button klide-button-primary" disabled={busy}>Comment</button>}
   </form>;
 }
 
 /** The diff, read when first asked for and again when the branch moved. */
-function Changes({ shown, live, root, pr: { repo, number }, detail, agent, narrow, onAsk }: {
-  shown: boolean; live: boolean; root: string; pr: PullRequestRef; detail: PullRequestDetails; agent: string; narrow: boolean; onAsk: (task: string) => void;
+function Changes({ shown, onScroll, live, root, pr: { repo, number }, detail, agent, narrow, onAsk }: {
+  shown: boolean; onScroll: (e: UIEvent<HTMLElement>) => void; live: boolean; root: string; pr: PullRequestRef; detail: PullRequestDetails; agent: string; narrow: boolean; onAsk: (task: string) => void;
 }) {
   const [diff, setDiff] = useState<{ head: string; text: string } | { head: string; error: string } | null>(null);
   const [tries, setTries] = useState(0);
@@ -290,7 +291,7 @@ function Changes({ shown, live, root, pr: { repo, number }, detail, agent, narro
   const text = diff && "text" in diff ? diff.text : null;
   const patch = useMemo(() => text === null ? null : parseRemotePatch(text), [text]);
   const named = { repo, number, headRef: detail.headRef, baseRef: detail.baseRef };
-  return <div className="klide-pr-scroll" hidden={!shown}>
+  return <div className="klide-pr-scroll" hidden={!shown} onScroll={onScroll}>
     {patch && patch.blocks.length > 0 ? <div className="klide-pr-diff">
       <DiffView key={diff!.head} blocks={patch.blocks} limit={1500} fileCounts={patch.counts} inset={false} flush compact={narrow} stickyBackdrop="var(--bg-elevated)"
         commentActionLabel={`Send to ${agent}`} onLineComment={comment => onAsk(lineCommentTask(named, comment))} />
