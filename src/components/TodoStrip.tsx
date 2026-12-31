@@ -825,16 +825,15 @@ export function TodoStrip({
   // reason to bring it back as a mark.
   if (folded && island && total > 0 && !dismissed) {
     return (
-      <div className="klide-island-mark" style={{ ...islandWrap, width: "auto", alignSelf: "flex-end" }}>
+      <div className="klide-island-mark" style={{ pointerEvents: "none" }}>
         <button
           type="button"
           className="klide-result-mark"
           onClick={onUnfold}
           aria-label={`Open the side panel — plan, ${done} of ${total} steps done`}
-          title="Open the side panel"
+          title={`Plan, ${done} of ${total} steps done`}
         >
-          <CountLabel done={done} total={total} />
-          <PlanIcon size={15} />
+          <PlanIcon size={16} />
         </button>
       </div>
     );
@@ -843,15 +842,15 @@ export function TodoStrip({
   if (!visible) {
     if (variant !== "island" || dismissed === false || total === 0) return null;
     return (
-      <div className="klide-island-mark" data-leaving={leaving === "mark" ? "true" : undefined} style={{ ...islandWrap, width: "auto", alignSelf: "flex-end" }}>
+      <div className="klide-island-mark" data-leaving={leaving === "mark" ? "true" : undefined} style={{ pointerEvents: "none" }}>
         <button
           type="button"
           className="klide-result-mark"
           onClick={showPlan}
           aria-label={`Show the plan, ${done} of ${total} steps done`}
+          title={`Plan, ${done} of ${total} steps done`}
         >
-          <CountLabel done={done} total={total} />
-          <PlanIcon size={15} />
+          <PlanIcon size={16} />
         </button>
       </div>
     );

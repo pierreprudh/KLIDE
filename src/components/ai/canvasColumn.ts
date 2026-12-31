@@ -21,17 +21,21 @@ const PROSE_MIN = 560;
 /** The column's margins, left and right of it (18px each). */
 const COLUMN_MARGINS = 36;
 
-/** A folded corner still needs a lane of its own, or marks sit over the text. */
-const MARK_LANE = 76;
-
-/** What the preview's mark needs beside the prose. It comes and goes with the
- *  app, so it moves the text only where the text would reach it. */
-const PREVIEW_ROOM = 64;
+/** Folded, the corner is one row of bare icons: 30px circles that overlap by
+ *  6px (islandColumn.css). A result's mark stacks up to three documents, 11px
+ *  each, then says how many more. Beside the row, the column's margin and some
+ *  air before the text. */
+const MARK = 30;
+const MARK_STEP = 24;
+const DOCUMENT_STEP = 11;
+const DOCUMENTS_MORE = 26;
+const MARK_ROOM = 18 + 16;
 const PROSE_WIDTH = 760;
 const PROSE_GUTTER = 20;
-function previewLane(canvasWidth: number): number {
-  if (canvasWidth === 0) return 0;
-  return Math.max(0, Math.min(PREVIEW_ROOM - PROSE_GUTTER, PROSE_WIDTH + 2 * PREVIEW_ROOM - canvasWidth));
+/** The marks come and go, so they move the text only where it would reach them. */
+function laneInset(lane: number, canvasWidth: number): number {
+  if (lane === 0 || canvasWidth === 0) return 0;
+  return Math.max(0, Math.min(lane - PROSE_GUTTER, PROSE_WIDTH + 2 * lane - canvasWidth));
 }
 
 export type ColumnInput = {
@@ -41,6 +45,8 @@ export type ColumnInput = {
    *  *looks* like is the column's business, not its own: open, every entry is
    *  a full-width window; closed, every entry is its mark. */
   resultUp: boolean;
+  /** How many documents the result holds; its mark is a stack of them. */
+  resultDocuments?: number;
   /** The latest answer drew something — a diagram, a page — shown here again
    *  beside the prose that holds it. Absent in older callers: nothing drawn.
    *  The caller gates it on `showsVisuals`: a narrow canvas keeps the drawing
@@ -65,6 +71,8 @@ export type ColumnGeometry = {
   cardsUp: boolean;
   /** Only marks are up: the column takes a lane, not a panel. */
   marksUp: boolean;
+  /** What the row of marks needs at the right of the canvas; 0 with cards up. */
+  lane: number;
   /** What the conversation gives up on its right. */
   inset: number;
   /** Whether to draw the column's close control. It belongs to cards: with
@@ -89,7 +97,7 @@ export function fitsColumn(canvasWidth: number): boolean {
   return canvasWidth === 0 || canvasWidth >= PROSE_MIN + COLUMN_MIN + COLUMN_MARGINS;
 }
 
-export function columnGeometry({ planSlot, resultUp, visualUp = false, observerUp = false, missionUp = false, previewMark = false, hidden, canvasWidth }: ColumnInput): ColumnGeometry {
+export function columnGeometry({ planSlot, resultUp, resultDocuments = 0, visualUp = false, observerUp = false, missionUp = false, previewMark = false, hidden, canvasWidth }: ColumnInput): ColumnGeometry {
   const closed = hidden;
   const maxWidth = missionUp && planSlot === "none" && !resultUp && !visualUp && !observerUp ? 280 : COLUMN_MAX;
   const width = canvasWidth === 0
@@ -103,11 +111,16 @@ export function columnGeometry({ planSlot, resultUp, visualUp = false, observerU
   const cardsUp = !closed && (planSlot === "card" || resultUp || visualUp || observerUp || missionUp);
   const marksUp = !cardsUp && (planSlot !== "none" || resultUp || visualUp || observerUp || missionUp);
 
+  const marks = [planSlot !== "none", resultUp, visualUp, observerUp, missionUp, previewMark].filter(Boolean).length;
+  const lane = cardsUp || marks === 0 ? 0
+    : MARK + (marks - 1) * MARK_STEP + (resultUp ? Math.max(0, Math.min(3, resultDocuments) - 1) * DOCUMENT_STEP + (resultDocuments > 3 ? DOCUMENTS_MORE : 0) : 0) + MARK_ROOM;
+
   return {
     width,
     cardsUp,
     marksUp,
-    inset: cardsUp ? width + COLUMN_MARGINS : marksUp ? MARK_LANE : previewMark ? previewLane(canvasWidth) : 0,
+    lane,
+    inset: cardsUp ? width + COLUMN_MARGINS : laneInset(lane, canvasWidth),
     showClose: cardsUp,
     planFolded: closed,
   };

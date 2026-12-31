@@ -3697,6 +3697,7 @@ export function AiPanel({
   const column = columnGeometry({
     planSlot,
     resultUp: latestCompletion !== undefined,
+    resultDocuments: latestCompletion ? completionDocuments(latestCompletion).length : 0,
     visualUp: latestVisuals !== null,
     observerUp: githubPresence.runId === currentId && githubPresence.present,
     missionUp: missionPresent,
@@ -3718,7 +3719,7 @@ export function AiPanel({
   // (`.inline-visual-page` in tokens.css); in the workbench panel it is 0 and
   // the page spans the panel.
   const readingBleed = variant === "focus" && canvasWidth > 0
-    ? Math.max(0, Math.min((1040 - 760) / 2, (canvasWidth - 760 - focusInset) / 2 - 20))
+    ? Math.max(0, Math.min((1040 - 760) / 2, (canvasWidth - 760 - focusInset) / 2 - 20, (canvasWidth - 760 + focusInset) / 2 - column.lane))
     : 0;
   // In Focus the transcript scrolls under the composer, so its last lines
   // dissolve over the final 40px instead of being cut flat at the composer's
@@ -5346,6 +5347,7 @@ export function AiPanel({
         <div
           className="klide-island-column"
           data-folding={columnFold.leaving}
+          data-folded={column.planFolded || undefined}
           style={{
             position: "absolute",
             top: 16,
@@ -5427,7 +5429,7 @@ export function AiPanel({
             onPresenceChange={setPlanSlot}
           />
           )}
-          {missionPresent && <div className={column.planFolded ? "klide-island-mark" : "klide-island-card"} style={{ pointerEvents: "auto", flexShrink: 0, alignSelf: column.planFolded ? "flex-end" : "stretch" }}>
+          {missionPresent && <div className={column.planFolded ? "klide-island-mark" : "klide-island-card"} style={{ pointerEvents: "auto", flexShrink: 0 }}>
             {column.planFolded
               ? <button type="button" className="klide-result-mark" aria-label="Show Mission" title="Mission" onClick={openSidePanel}><MissionWorkflowIcon size={16} /></button>
               : <MissionLibrary workspaceRoot={workspaceRoot ?? null} coordinatorRunId={currentId} onOpenRun={onOpenRunInMissionControl} />}

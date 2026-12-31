@@ -20,6 +20,36 @@
     0 6px 16px -8px rgba(28, 28, 28, 0.08);
 }
 
+/* Folded, the column is one row of bare icons in the corner. Each stands in a
+   30px circle that shows only under the pointer, and the circles overlap by a
+   fifth, so the icons read as one stack and not as a list of buttons. What a
+   mark counts is in its name and its tooltip. */
+.klide-island-column[data-folded] {
+  flex-direction: row !important;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 0 !important;
+}
+.klide-island-column > .klide-island-mark { width: auto; flex-shrink: 0; align-self: flex-end; }
+.klide-island-column[data-folded] > .klide-island-mark { align-self: flex-start; }
+.klide-island-column .klide-result-mark {
+  position: relative;
+  min-width: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: color var(--motion-fast) var(--ease-out), background var(--motion-med) var(--ease-out);
+}
+.klide-island-column[data-folded] .klide-result-mark { margin-left: -6px; }
+.klide-island-column .klide-result-mark:hover { z-index: 1; background: var(--bg-hover); }
+.klide-island-column .klide-result-mark[data-attention="1"] { color: var(--warning); }
+/* GitHub's logo is one ink, set inline to the strongest; in this row it takes
+   the ink of the glyphs beside it. */
+.klide-island-column .klide-result-mark > svg { color: inherit !important; }
+
 /* Motion. The conversation slides aside over 420ms; the cards rise out of the
    corner once it is most of the way there, one after another down the column.
    Closing is the same gesture backwards: the cards draw back into the corner
@@ -37,7 +67,8 @@
   animation: klide-island-card-in 380ms var(--ease-soft) calc(90ms + var(--slot, 0) * 40ms) backwards;
 }
 .klide-island-mark {
-  animation: klide-island-mark-in 260ms var(--ease-soft) calc(var(--slot, 0) * 30ms) backwards;
+  /* The one nearest the corner first: the stack fans out of it. */
+  animation: klide-island-mark-in 280ms var(--ease-soft) calc((4 - var(--slot, 0)) * 28ms) backwards;
 }
 .klide-island-column[data-folding="cards"] .klide-island-card,
 .klide-island-card[data-leaving="true"] {
@@ -57,7 +88,7 @@
   from { opacity: 0; transform: translateY(-6px) scale(0.97); }
 }
 @keyframes klide-island-mark-in {
-  from { opacity: 0; transform: scale(0.88); }
+  from { opacity: 0; transform: translateX(10px) scale(0.9); }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -327,7 +327,7 @@
   transform-origin: right top;
   transition: width 260ms var(--ease-soft), height 260ms var(--ease-soft), opacity 160ms var(--ease-out), transform 260ms var(--ease-soft), visibility 260ms;
 }
-.klide-preview-mark[data-shown] { width: 36px; height: 30px; opacity: 1; visibility: visible; transform: none; }
+.klide-preview-mark[data-shown] { width: 30px; height: 30px; opacity: 1; visibility: visible; transform: none; }
 .klide-preview-mark > button { transition: color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), background var(--motion-med) var(--ease-out); }
 /* At the head of an open column it is a plain control, like the × next to it. */
 .klide-preview-mark:has(+ [data-shown]) > button { border-color: transparent; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }

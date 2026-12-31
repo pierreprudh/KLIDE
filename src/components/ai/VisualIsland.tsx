@@ -41,8 +41,7 @@ export function VisualIsland({ visuals, sourceKey, folded, onUnfold }: Props) {
     return (
       <div className="klide-result-entry klide-island-mark" data-variant="island" data-folded="1">
         <button type="button" className="klide-result-mark" onClick={onUnfold}
-          aria-label={`Open the side panel — ${spoken}`} title="Open the side panel">
-          {count && <span className="klide-result-meta">{count}</span>}
+          aria-label={`Open the side panel — ${spoken}`} title={visuals.length === 1 ? title : `${visuals.length} visuals`}>
           {mark}
         </button>
       </div>

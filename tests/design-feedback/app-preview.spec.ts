@@ -380,11 +380,11 @@ test("the preview's mark is in the conversation's corner before it was ever open
   expect(Math.abs(at.card.top - at.strip.bottom)).toBeLessThanOrEqual(1.5);
 });
 
-test("the mark lines up with the result's, and never sits on the text", async ({ page }) => {
+test("the mark stands in one row with the result's, and never sits on the text", async ({ page }) => {
   await page.goto("/preview/workspace-app.html?result=1&server=1");
   await page.getByText("Workspace view", { exact: true }).first().click();
   await page.getByRole("button", { name: "Close the side panel" }).click();
-  await expect.poll(async () => { const at = await corner(page); return at.result && [at.mark.right - at.result.right, at.result.top - at.mark.bottom].map(Math.round); }).toEqual([0, 10]);
+  await expect.poll(async () => { const at = await corner(page); return at.result && [at.mark.right - at.result.left, at.result.top - at.mark.top].map(Math.round); }).toEqual([6, 0]);
   // Alone in the corner, it moves the text only where the text would reach it.
   await page.goto("/preview/workspace-app.html?server=1");
   await page.getByText("Workspace view", { exact: true }).first().click();

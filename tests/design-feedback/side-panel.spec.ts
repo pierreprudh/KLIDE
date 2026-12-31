@@ -43,3 +43,18 @@ test("closing takes every card out before any mark comes in", async ({ page }) =
   expect(Math.max(...last.cards)).toBeLessThan(0.1);
   expect(frames.at(-1)!.marks).toBe(4);
 });
+
+test("folded, the icons are one row that never sits on the text", async ({ page }) => {
+  await openCorner(page);
+  await page.getByRole("button", { name: "Close the side panel" }).click();
+  await expect(page.locator(MARKS)).toHaveCount(4);
+  for (const width of [1440, 1200, 1050, 900]) {
+    await page.setViewportSize({ width, height: 900 });
+    const row = () => page.evaluate(marks => {
+      const boxes = [...document.querySelectorAll(`${marks} .klide-result-mark, ${marks}.klide-result-mark`)].map(el => el.getBoundingClientRect());
+      const text = document.querySelector("textarea")!.getBoundingClientRect();
+      return { tops: new Set(boxes.map(b => Math.round(b.top))).size, clear: Math.min(...boxes.map(b => b.left)) - text.right > 8 };
+    }, MARKS);
+    await expect.poll(row, `${width}px wide`).toEqual({ tops: 1, clear: true });
+  }
+});

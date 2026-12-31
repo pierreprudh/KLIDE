@@ -359,25 +359,21 @@ export function CompletionCard({ completion, disabled, onReview, onOpenArtifact,
         {stack.map((path, index) => <span key={`${path}#${index}`} className="klide-result-app-disc"><DocumentAppMark path={path} size={16} /></span>)}
       </span>
     )
-    : <ReviewIcon size={15} />;
-  // Beyond the stack: the documents it could not show, or the changed files
-  // when there is no document at all.
-  const beyond = stack.length > 0 ? documentCount - stack.length : completion.files.length;
-  const count = beyond > 0 ? (stack.length > 0 ? `+${beyond}` : String(beyond)) : null;
+    : <ReviewIcon size={16} />;
+  // Documents past the three the stack can show.
+  const beyond = stack.length > 0 ? documentCount - stack.length : 0;
 
   if (island && folded) {
-    // Closed column: icons only. Same pill as the plan's reopen mark — icon
-    // and count, nothing else — and the same job: bring the column back.
+    // Closed column: a bare icon in the corner's row (islandColumn.css). What
+    // the box and the count said is the mark's name; "needs attention" is its
+    // colour.
     return (
       <div className="klide-result-entry klide-island-mark" data-variant="island" data-folded="1">
         <button type="button" className="klide-result-mark" onClick={onUnfold}
           aria-label={`Open the side panel — ${spoken.toLowerCase()}`}
-          title="Open the side panel">
-          {/* The count leads, so every mark's icon stands in one line down the
-              corner. A stack of documents reads left to right: "+2" follows. */}
-          {stack.length > 0 && mark}
-          {count && <span className="klide-result-meta">{count}</span>}
-          {stack.length === 0 && mark}
+          title={spoken} data-attention={attention > 0 ? "1" : undefined}>
+          {mark}
+          {beyond > 0 && <span className="klide-result-meta">+{beyond}</span>}
         </button>
       </div>
     );

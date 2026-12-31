@@ -21,7 +21,7 @@ describe("canvas column geometry", () => {
     const folded = columnGeometry({ ...roomy, observerUp: true, hidden: true });
     expect(folded.planFolded).toBe(true);
     expect(folded.marksUp).toBe(true);
-    expect(folded.inset).toBe(76);
+    expect(folded.lane).toBe(64);
     expect(columnGeometry({ ...roomy, observerUp: false }).inset).toBe(0);
   });
 
@@ -32,7 +32,7 @@ describe("canvas column geometry", () => {
     expect(open.inset).toBe(316);
     const folded = columnGeometry({ ...roomy, missionUp: true, hidden: true });
     expect(folded.marksUp).toBe(true);
-    expect(folded.inset).toBe(76);
+    expect(folded.lane).toBe(64);
   });
 
   // The preview's mark comes and goes with the app, so on its own it must not
@@ -44,8 +44,8 @@ describe("canvas column geometry", () => {
     expect(at(870)).toBe(18);
     expect(at(600)).toBe(44);
     expect(at(0)).toBe(0);
-    // Beside another mark or a card, their own room is enough.
-    expect(columnGeometry({ ...roomy, previewMark: true, planSlot: "mark" }).inset).toBe(76);
+    // Another mark makes the row one step longer; a card has room enough.
+    expect(columnGeometry({ ...roomy, previewMark: true, planSlot: "mark" }).lane).toBe(88);
     expect(columnGeometry({ ...roomy, previewMark: true, planSlot: "card" }).inset).toBe(COLUMN_MAX + 36);
     expect(columnGeometry({ ...roomy, previewMark: true }).showClose).toBe(false);
   });
@@ -70,15 +70,31 @@ describe("canvas column geometry", () => {
     const g = columnGeometry({ ...roomy, planSlot: "mark" });
     expect(g.cardsUp).toBe(false);
     expect(g.marksUp).toBe(true);
-    expect(g.inset).toBe(76);
+    expect(g.lane).toBe(64);
     expect(g.showClose).toBe(false);
+  });
+
+  // Folded, the corner is one row of icons: it grows with each of them, and the
+  // text gives way only once the row would reach it.
+  it("moves the text for the row of marks only where the row would reach it", () => {
+    const at = (canvasWidth: number, resultDocuments = 0) => columnGeometry({
+      ...roomy, planSlot: "card", observerUp: true, resultUp: true, visualUp: true, hidden: true, canvasWidth, resultDocuments,
+    });
+    expect(at(1210).lane).toBe(136);
+    expect(at(1210).inset).toBe(0);
+    expect(at(1000).inset).toBe(32);
+    expect(at(600).inset).toBe(116);
+    // A result's mark is a stack of its documents: three at most, then "+2".
+    expect(at(1210, 1).lane).toBe(136);
+    expect(at(1210, 3).lane).toBe(158);
+    expect(at(1210, 5).lane).toBe(184);
   });
 
   it("keeps that lane when the reader closes the column on cards", () => {
     const g = columnGeometry({ ...roomy, planSlot: "card", resultUp: true, hidden: true });
     expect(g.cardsUp).toBe(false);
     expect(g.marksUp).toBe(true);
-    expect(g.inset).toBe(76);
+    expect(g.lane).toBe(88);
     expect(g.planFolded).toBe(true);
   });
 
@@ -96,7 +112,7 @@ describe("canvas column geometry", () => {
     const g = columnGeometry({ ...roomy, resultUp: true, hidden: true });
     expect(g.cardsUp).toBe(false);
     expect(g.marksUp).toBe(true);
-    expect(g.inset).toBe(76);
+    expect(g.lane).toBe(64);
     expect(g.showClose).toBe(false);
     expect(g.planFolded).toBe(true);
   });
@@ -124,7 +140,7 @@ describe("canvas column geometry", () => {
     const closed = columnGeometry({ ...roomy, visualUp: true, hidden: true });
     expect(closed.cardsUp).toBe(false);
     expect(closed.marksUp).toBe(true);
-    expect(closed.inset).toBe(76);
+    expect(closed.lane).toBe(64);
   });
 
   it("shows the visuals again only where the column has its full width", () => {
