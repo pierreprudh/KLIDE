@@ -46,13 +46,61 @@ the app” or “preview the settings page”. The `preview_open` tool opens the
 with `{}`, or on one page of the running project with
 `{"url":"http://localhost:5173/settings"}`. An agent can never start the
 server: if nothing runs, the pane says who asked and waits for you to press
-**Run**. The tool tells the agent what Klide found running, and that it cannot
-see the page.
+**Run**. The tool tells the agent what Klide found running, and that it has not
+seen the page.
 
 Only a live request opens the pane; rereading an old conversation does not.
 CLIs get the tool from Klide's per-session `klide` MCP server, so a CLI that
 cached its tool list needs a new session, and a terminal outside Klide does not
 have it.
+
+### When an agent looks at the app
+
+Ask “check how the settings page looks on a phone”. The agent calls
+`preview_inspect`, and the pane asks you first. **Share** gives it a picture of
+the page, its visible text, sizes and positions, and the errors since the page
+loaded. **Without pictures** leaves the picture out. After that yes it can look
+again without asking, until you click **Sharing** in the pane's bar, close the
+preview, switch conversations, or the pane moves to another server. What it has
+already seen stays in the conversation and has gone to its model.
+
+It never gets the text typed in a field, a request or response body, a query
+string, or anything marked `data-klide-private`. While a password, card or
+marked private field is on screen there is no picture at all. The page has to be
+visible: Klide's window not hidden behind another one, and nothing of Klide's on
+top of the page. For Kit, a model that cannot read
+images gets the measurements only. Page text can still hold private things, so
+look at the page before you share it.
+
+An error stays in the report until the page loads again, because one that went
+quiet is not one that is fixed. Requests the app cancels itself are not errors.
+
+### Before and after a change
+
+Ask for “a baseline, then the new layout, then compare”. The agent calls
+`preview_inspect` with `{"verification":"baseline"}` before it edits, and with
+`{"verification":"compare"}` after. Klide lists what looks newly broken: the page
+wider than its view, clipped text, elements outside the view, new errors. It also
+gives the share of pixels that changed. Both views need the same page, size and
+scroll. The result card shows the last comparison under **In the app**. "Nothing
+new looks broken" is not "right": look at the two pictures.
+
+After three checks in a row that still find something, the agent is told to stop
+and report it. A clean check starts that count again.
+
+### When an agent uses the app
+
+`preview_act` does one thing: click, fill a field, scroll, open another page of
+the same app, or change the size. The pane shows exactly what, and waits for
+**Allow once** as long as you need. The question goes away if the run stops. If
+the page changed in the meantime, nothing happens and the agent has to look
+again. The next look after a click or a fill says what it changed; these never
+count towards the three checks above, so a test can take as many steps as it
+needs.
+
+Your yes acts in your running app: it can submit a form or change real data. An
+agent cannot act in Design mode, fill a password, card or secret field, or
+follow a link out of the app.
 
 ## Design mode
 
@@ -86,6 +134,10 @@ separately in [Design agent plan](DESIGN_AGENT_PLAN.md) and
 quality and native verification gates are not automatically satisfied by Design
 mode. Open proxy hardening work is tracked in the
 [safety follow-ups](../TODO.md#safety-review-follow-ups--2026-11-10).
+
+Looking and acting: `src/components/design/InspectionSharing.tsx`,
+`previewComparison.ts`, `src-tauri/src/agent/preview_inspect.rs` and
+`src-tauri/src/preview_snapshot.rs`.
 
 Implementation: `src/components/design/DesignMode.tsx`,
 `src/components/design/designReview.ts`, `src/designNavigation.ts`,

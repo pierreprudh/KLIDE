@@ -335,3 +335,17 @@
    loses 10px off its right edge whenever it overflows its cap. */
 .klide-result-island .klide-result-body { scrollbar-width: none; }
 .klide-result-island .klide-result-body::-webkit-scrollbar { width: 0; height: 0; }
+
+.klide-visual-check { min-width: 0; overflow-wrap: anywhere; color: var(--fg-muted); }
+.klide-visual-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+.klide-visual-heading h3 { margin: 0; }
+.klide-visual-heading span, .klide-visual-context { font-size: 11px; font-variant-numeric: tabular-nums; }
+.klide-visual-context { display: flex; flex-wrap: wrap; column-gap: 10px; margin: 4px 0 8px; color: var(--fg-subtle); }
+.klide-visual-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+.klide-visual-pair button { padding: 4px; border: 0; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; }
+.klide-visual-pair button:hover, .klide-visual-pair button[aria-pressed=true] { background: var(--row-hover); color: var(--fg-strong); }
+.klide-visual-pair img { display: block; grid-column: 1 / -1; width: 100%; max-height: 360px; object-fit: contain; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--panel-border); }
+.klide-visual-pair button img { width: auto; max-width: 100%; max-height: 156px; margin-inline: auto; margin-bottom: 5px; }
+.klide-visual-check p { margin: 5px 0; }
+.klide-visual-check .klide-visual-issue, .klide-visual-heading span[data-review=true] { color: var(--warning); }
+.klide-visual-check summary { margin-top: 6px; color: var(--fg-subtle); }

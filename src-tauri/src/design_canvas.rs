@@ -49,6 +49,11 @@ struct Canvas {
 // A mounted view owns one token. A delayed cleanup can only close its own proxy.
 static CANVASES: LazyLock<Mutex<HashMap<String, Canvas>>> = LazyLock::new(Default::default);
 
+/// Whether this page is still being served; a picture is only taken of one that is.
+pub(crate) fn has_canvas(token: &str) -> bool {
+    CANVASES.lock().is_ok_and(|all| all.contains_key(token))
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CanvasInfo {
@@ -1252,6 +1257,12 @@ mod tests {
         assert_eq!(again.origin, b.origin);
         assert!(again.url.ends_with("/settings"));
         drop(dev);
+        // A process another test is starting holds a copy of the socket until
+        // its program loads, so the port can answer a little longer.
+        let closed_by = std::time::Instant::now() + Duration::from_secs(5);
+        while canvas_alive(&b.token) && std::time::Instant::now() < closed_by {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert!(!canvas_alive(&b.token));
         close(&b.token);
     }

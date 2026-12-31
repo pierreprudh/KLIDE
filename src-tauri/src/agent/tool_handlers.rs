@@ -565,6 +565,7 @@ where
             announced = true;
             if let (Some(script), Some(dir), Some(on_branch)) = (setup_script.clone(), worktree_path.clone(), branch.clone()) {
                 emit(AgentEvent::ToolProgress {
+                    preview_inspection: None,
                     run_id: ctx.id.to_string(),
                     tool_call_id: call.id.clone(),
                     message: "Running setup…".into(),
@@ -599,6 +600,7 @@ where
                     }));
                 }
                 emit(AgentEvent::ToolProgress {
+                    preview_inspection: None,
                     run_id: ctx.id.to_string(),
                     tool_call_id: call.id.clone(),
                     message: format!("Setup done in {}s", started.elapsed().as_secs()),
@@ -744,6 +746,7 @@ where
         .then(|| format!("Queued behind {} running API workers", worker_slots::api_slots().running()));
     if let Some(notice) = &queued {
         emit(AgentEvent::ToolProgress {
+            preview_inspection: None,
             run_id: ctx.id.to_string(),
             tool_call_id: call.id.clone(),
             message: notice.clone(),

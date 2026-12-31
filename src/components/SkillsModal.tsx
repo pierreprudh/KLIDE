@@ -822,6 +822,8 @@ const CAPABILITY_GROUPS: { capability: string; label: string }[] = [
   { capability: "write_workspace", label: "Write (diff review)" },
   { capability: "run_command", label: "Command (approval)" },
   { capability: "open_preview", label: "App preview" },
+  { capability: "inspect_preview", label: "See the app (approval)" },
+  { capability: "act_preview", label: "Use the app (approval)" },
   { capability: "manage_background_shell", label: "Background shell" },
   { capability: "network", label: "Network (approval)" },
   { capability: "pause_for_user", label: "Pause" },

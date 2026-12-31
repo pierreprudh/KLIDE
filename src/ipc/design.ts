@@ -40,3 +40,27 @@ export type DevServerStatus = {
 export const runDevServer = (workspace: string, command: string) => invoke<boolean>("design_dev_run", { workspace, command });
 export const devServerStatus = (workspace: string) => invoke<DevServerStatus>("design_dev_status", { workspace });
 export const stopDevServer = (workspace: string) => invoke<void>("design_dev_stop", { workspace });
+
+/** One thing an agent may do in the page, after the user's yes. */
+export type PreviewAction =
+  | { action: "click"; target: string }
+  | { action: "fill"; target: string; value: string }
+  | { action: "navigate"; path: string }
+  | { action: "scroll"; deltaY: number }
+  | { action: "viewport"; size: "fit" | "phone" | "tablet" | "desktop" };
+
+/** What `preview_inspect` or `preview_act` asks of this window
+ *  (src-tauri/src/agent/preview_inspect.rs). With an action, it acts; without
+ *  one, it looks. */
+export type PreviewInspection = { workspaceRoot: string; requestId: string; screenshot: boolean; verification?: "baseline" | "compare"; action?: PreviewAction };
+
+/** The question is on screen. `false`: nobody waits for the answer any more. */
+export const previewAsking = (runId: string, requestId: string) => invoke<boolean>("agent_preview_asking", { runId, requestId });
+/** The user said yes. Good once, and only while the agent still waits. */
+export const claimPreviewAction = (runId: string, requestId: string) => invoke<boolean>("agent_preview_claim", { runId, requestId });
+export const previewReply = (runId: string, requestId: string, answer: object) => invoke<void>("agent_preview_reply", { runId, requestId, answer: JSON.stringify(answer) });
+
+/** A JPEG of `rect` in this window, base64. */
+export const previewSnapshot = (token: string, rect: DOMRect) => invoke<string>("preview_snapshot", {
+  token, rect: [rect.left, rect.top, rect.width, rect.height], viewport: [window.innerWidth, window.innerHeight],
+});

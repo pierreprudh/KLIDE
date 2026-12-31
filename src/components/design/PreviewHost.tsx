@@ -59,7 +59,7 @@ export function PreviewHost({ children }: { children: ReactNode }) {
       </>;
       return pages.tabs.map(tab => {
         const front = tab.id === pages.active;
-        return <DesignMode key={`${key}#${tab.id}`} {...session} sessionKey={tab.pinned ? `${key}#${portOf(tab.pinned)}` : key} agent={binding?.agent}
+        return <DesignMode key={`${key}#${tab.id}`} {...session} sessionKey={tab.pinned ? `${key}#${portOf(tab.pinned)}` : key} conversation={key} agent={binding?.agent}
           open={open && front} behind={open && !front} swap={swap} pinned={tab.pinned} requestPreview={tab.request} tabs={row}
           availableWidth={binding?.availableWidth} onWidth={front ? binding?.onWidth : undefined} onSend={binding?.onSend ?? noop}
           onPage={(url, title) => turn(p => withPage(p, tab.id, url, title))}

@@ -170,6 +170,7 @@ function harness(opts: { delegateStyle?: "console" | "headless"; initial?: Msg[]
   const hooks = {
     onOpenCliSession: vi.fn(),
     onOpenPreview: vi.fn(),
+    onInspectPreview: vi.fn(),
     onTurnQueued: vi.fn(),
     onTurnStarted: vi.fn(),
     onMeasuredPromptTokens: vi.fn(),
@@ -744,6 +745,48 @@ describe("native preview requests", () => {
   const result = (id: string, url: string | null, ok = true): AgentEvent => ({
     type: "tool_call_finished", runId: CONVO, toolCallId: id, ts: 2,
     result: { ok, content: "Requested Preview", metadata: { openPreview: { url } } },
+  });
+
+  it("passes on a look or an action once, live, and only from the Tool that may ask for it", async () => {
+    const h = harness();
+    h.controller.send(turn("preview", "Test the app", { mode: "goal" }));
+    await flush();
+    const run = h.backend.last();
+    run.emit(started());
+    const base = { runId: CONVO, ts: 1 };
+    const start = (id: string, act: boolean): AgentEvent => ({ ...base, type: "tool_call_started", toolCallId: id, input: {}, summary: "",
+      name: act ? "preview_act" : "preview_inspect", capability: act ? "act_preview" : "inspect_preview" });
+    const look = { workspaceRoot: "/project", requestId: "nonce", screenshot: true };
+    const act = { ...look, action: { action: "viewport", size: "phone" } as const };
+    const ask = (id: string, previewInspection: typeof look | typeof act): AgentEvent => ({ ...base, type: "tool_progress", toolCallId: id, message: "", previewInspection });
+    run.emit(ask("look", look));
+    run.emit(opening("look"));
+    run.emit(ask("look", look));
+    run.emit(start("sly", false));
+    run.emit(ask("sly", act));
+    run.emit({ ...ask("look", look), runId: "other" });
+    expect(h.hooks.onInspectPreview).not.toHaveBeenCalled();
+    run.emit(start("look", false));
+    run.emit(ask("look", look));
+    run.emit(ask("look", look));
+    run.emit(start("act", true));
+    run.emit(ask("act", act));
+    expect(h.hooks.onInspectPreview.mock.calls).toEqual([[look], [act]]);
+    run.emit(finished());
+    await flush();
+  });
+
+  it("never looks or acts again for a request in the history", async () => {
+    const h = harness();
+    const call = { runId: CONVO, toolCallId: "old", ts: 1 };
+    h.backend.backend({ status: "running", fromSeq: 0, transcript: [
+      started(),
+      { ...call, type: "tool_call_started", name: "preview_act", capability: "act_preview", input: {}, summary: "" },
+      { ...call, type: "tool_progress", message: "", previewInspection: { workspaceRoot: "/project", requestId: "n", screenshot: false, action: { action: "scroll", deltaY: 9 } } },
+    ] });
+    h.controller.attach({ conversationId: CONVO, provider: "ollama" });
+    await flush(10);
+    expect(h.hooks.onInspectPreview).not.toHaveBeenCalled();
   });
 
   it("only opens a successful native call in the originating conversation", async () => {

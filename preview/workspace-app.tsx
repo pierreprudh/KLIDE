@@ -60,6 +60,8 @@ if (states) {
 
 const managed = params.has("managed");
 let running = false;
+let asked = 0;
+Object.defineProperty(window, "fixtureAsked", { get: () => asked });
 // ?server=1 has the project's app running, ?server=0 starts without it.
 let online = params.get("server") !== "0";
 let crashed = false;
@@ -74,6 +76,10 @@ mockIPC((command, args) => {
     if (command === "agent_run_status") return { status: "running", fromSeq: 0 };
     if (command === "agent_read_run") return [];
   }
+  if (command === "agent_preview_asking") { asked++; return !document.body.dataset.runStopped; }
+  if (command === "agent_preview_claim") return !document.body.dataset.cancelled;
+  if (command === "agent_preview_reply") { document.body.dataset.inspection = (args as { answer: string }).answer; return null; }
+  if (command === "preview_snapshot") return document.body.dataset.sampleJpeg ?? null;
   if (params.has("preview") || params.has("server")) {
     if (managed && command === "read_text_file" && String((args as { path: string }).path).endsWith("package.json")) return '{"scripts":{"dev":"vite"}}';
     if (command === "design_dev_run") {
@@ -143,6 +149,17 @@ if (params.has("preview")) {
       else {
         // The real controller follows a live Run. Never click the Preview button here.
         button.dataset.agentFixture = "ready";
+        // What a live `preview_inspect` ({ verification, screenshot }) or `preview_act` asks. The reply lands on <body>.
+        let seq = 2;
+        window.addEventListener("fixture-inspect", async event => {
+          const { action, screenshot, verification } = ((event as CustomEvent).detail ?? {}) as { action?: Record<string, unknown>; screenshot?: boolean; verification?: string };
+          const { emit } = await import("@tauri-apps/api/event");
+          const call = { runId: "k1", toolCallId: `inspect-${seq}`, ts: Date.now() };
+          await emit("agent-run:k1", { seq: seq++, event: { ...call, type: "tool_call_started", input: {}, summary: "App preview",
+            name: action ? "preview_act" : "preview_inspect", capability: action ? "act_preview" : "inspect_preview" } });
+          await emit("agent-run:k1", { seq: seq++, event: { ...call, type: "tool_progress", message: "Waiting for the preview…",
+            previewInspection: { workspaceRoot: KIDE, requestId: call.toolCallId, screenshot: !action && screenshot !== false, action, verification } } });
+        });
         window.addEventListener("fixture-preview-request", async () => {
           const { emit } = await import("@tauri-apps/api/event");
           const call = { runId: "k1", toolCallId: "open", ts: Date.now() };

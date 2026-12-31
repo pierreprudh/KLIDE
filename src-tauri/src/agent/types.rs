@@ -862,6 +862,10 @@ pub enum AgentEvent {
         tool_call_id: String,
         message: String,
         ts: i64,
+        /// What the window's app preview is asked for (`preview_inspect.rs`).
+        /// Only the live event acts; a replayed one is history.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preview_inspection: Option<serde_json::Value>,
     },
     ToolCallFinished {
         run_id: String,

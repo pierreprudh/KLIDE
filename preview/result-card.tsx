@@ -17,6 +17,17 @@ const result: RunCompletion = { runId: 'preview', completedAt: 1, outcome: 'Adde
   { id: '2', label: `sh slug.sh --max 0 'Hello World'; echo "exit=$?"; sh slug.sh --max 3 'Hello World'; sh slug.sh --max 20 'Hello World'`, status: 'passed', output: 'hello-world\nexit=0\nhel\nhello-world' },
   { id: '3', label: `sh test.sh; echo "---"; sh slug.sh --max 0 'Hello World' | od -c | head -2`, status: 'passed', output: 'ok' },
 ] };
+// ?app=1 adds what the agent saw in the app preview, before and after.
+const shot = (wide: number) => {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!;
+  c.width = 390; c.height = 480;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 390, 480);
+  g.fillStyle = '#e1efe6'; g.fillRect(24, 120, wide, 180);
+  g.fillStyle = '#212622'; g.font = '600 26px system-ui'; g.fillText('Overview', 24, 70);
+  return c.toDataURL('image/jpeg');
+};
+if (params.get('app') === '1') result.preview = { status: 'review', path: '/settings', width: 390, height: 844, attempt: 2, changedPercent: 12.4,
+  issues: ['New clipping: button Save changes'], changes: ['Moved: h1 Overview (0, 12 px)', 'Appeared: button Save changes'], resolved: ['The page is wider than its view'], images: [shot(600), shot(342)] };
 function Island() {
   return <div style={{ width: 320, display: 'flex', flexDirection: 'column', gap: 12 }}><CompletionCard variant="island" completion={result} onRequestChanges={() => {}} loadChanges={async () => entries} /></div>;
 }

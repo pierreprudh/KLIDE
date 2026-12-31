@@ -1395,8 +1395,8 @@ fn bridge_hooks(app: &tauri::AppHandle) -> crate::coordination_bridge::BridgeHoo
                 mission_app.clone(), session.workspace_root.clone(), session.run_id.clone(), request,
             ))
         })),
-        preview: Some(Box::new(move |session, input| {
-            crate::agent::relay_delegate_preview(&preview_app, session, input)
+        preview: Some(Box::new(move |session, operation, input| {
+            crate::agent::relay_delegate_preview(&preview_app, session, operation, input)
         })),
         permission: Some(Box::new(move |session, ask| {
             crate::agent::relay_delegate_permission(&permission_app, &session.run_id, &session.workspace_root, ask)

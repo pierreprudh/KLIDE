@@ -251,3 +251,15 @@ describe("netFileChanges", () => {
     expect(changes.get("b.ts")).toMatchObject({ before: "", after: "new", created: true });
   });
 });
+
+it("retains the last authenticated preview comparison per attempt on replay", () => {
+  const fold = createFold();
+  const check: AgentEvent = { ...command, name: "preview_inspect", capability: "inspect_preview", input: {verification:"compare"} };
+  const comparison = { status:"review", path:"/", width:390, height:844, attempt:1, issues:["Clipping"], changes:[], resolved:[] };
+  const receipt: AgentEvent = { ...result, result:{ok:true,content:"",metadata:{previewComparison: comparison}} };
+  for (const event of [start(),check,receipt,changed,done,start(),receipt,done]) fold.apply(event);
+  const [one,two] = cards(foldedToMsgs(fold.rows()));
+  expect(one.preview).toEqual(comparison);
+  expect(one.warnings.join(" ")).toContain("Files changed after the last comparison");
+  expect(two.preview).toBeUndefined();
+});

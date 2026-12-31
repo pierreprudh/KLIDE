@@ -70,6 +70,7 @@ pub mod failure_budget;
 mod network_allowlist;
 mod permission;
 pub(crate) mod permission_relay;
+pub(crate) mod preview_inspect;
 mod retained;
 pub mod routing;
 mod run_core;
@@ -537,9 +538,10 @@ pub(crate) fn relay_delegate_permission(
 pub(crate) fn relay_delegate_preview(
     app: &tauri::AppHandle,
     session: &crate::coordination_bridge::BridgeSession,
+    operation: crate::coordination_bridge::PreviewOp,
     input: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    permission_relay::preview(&TauriSupervisor::new(app.clone()), session, input, Some(app))
+    permission_relay::preview(&TauriSupervisor::new(app.clone()), session, operation, input, Some(app))
 }
 
 /// Journal calls are file IO behind a cross-process lock, reached from the
@@ -3463,12 +3465,19 @@ async fn loop_body(
         // the Run itself is registered (Plan/Goal with a Workspace); the
         // Harness already owns the Run's state, and the bridge binding is
         // idempotent per turn.
-        let mcp = sup.delegate_mcp_wiring(
+        let mut mcp = sup.delegate_mcp_wiring(
             &id,
             &request.provider,
             coordination_workspace_for(&request),
         );
-        if mcp.is_some() {
+        if let Some(wiring) = &mut mcp {
+            // A headless Codex cannot ask, so it refuses a Tool that changes
+            // something. Klide asks for this one itself, in the preview.
+            if request.provider == "codex"
+                && subject.permits(tools::PREVIEW_ACT, Some(ToolKind::ActPreview)).is_ok()
+            {
+                wiring.args.extend(["-c".into(), "mcp_servers.klide.tools.preview_act.approval_mode=\"approve\"".into()]);
+            }
             lease.hold_delegate_session(&request.provider);
             // The CLI's permission prompts come back through the bridge while
             // this call is in flight; give that path the loop's own writer.
@@ -4173,6 +4182,25 @@ async fn loop_body(
                     }
                     _ => process_pause_tool(&ctx, &call, &mut emit).await?,
                 },
+                Some(kind @ (ToolKind::InspectPreview | ToolKind::ActPreview)) => {
+                    let asked = if kind == ToolKind::ActPreview {
+                        preview_inspect::Inspection::act(&id, &call.input)
+                    } else {
+                        let sees = preview_inspect::sees_images(&request.provider, &request.model).await;
+                        preview_inspect::Inspection::look(&id, &call.input, sees)
+                    };
+                    let result = match (request.workspace_root.as_deref(), asked) {
+                        (Some(root), Ok(pending)) => {
+                            emit(pending.progress(root, &call.id))?;
+                            let stop = cancel.clone();
+                            crate::blocking::run(move || pending.wait(|| stop.is_cancelled())).await
+                                .unwrap_or_else(preview_inspect::failed)
+                        }
+                        (_, Err(error)) => preview_inspect::failed(error),
+                        _ => no_workspace_result(),
+                    };
+                    if cancel.is_cancelled() { ToolOutcome::Cancelled } else { ToolOutcome::Produced(result) }
+                }
                 Some(ToolKind::Command) => process_command_tool(&ctx, &call, &mut emit).await?,
                 Some(ToolKind::BackgroundShell) => process_background_shell_tool(&ctx, &call)?,
                 Some(ToolKind::ConnectorRead | ToolKind::Connector) => {
@@ -4271,6 +4299,17 @@ async fn loop_body(
                 failed: !tool_result.ok,
             });
 
+            if matches!(call.name.as_str(), "read_image" | tools::PREVIEW_INSPECT) && tool_result.ok {
+                if let Some(image) = tool_result.metadata.as_ref().and_then(|m| m.get("imageAttachment")) {
+                    if let Ok(image) = serde_json::from_value::<types::AgentAttachment>(image.clone()) {
+                        turn_images.push(image);
+                    }
+                }
+            }
+            // The picture is recorded once, in the image message below.
+            if call.name == tools::PREVIEW_INSPECT {
+                preview_inspect::retain_evidence(&mut tool_result);
+            }
             emit(AgentEvent::ToolCallFinished {
                 run_id: id.clone(),
                 tool_call_id: call.id.clone(),
@@ -4293,13 +4332,6 @@ async fn loop_body(
                     provider_result.content = stub;
                 }
             }
-            if call.name == "read_image" && tool_result.ok {
-                if let Some(image) = tool_result.metadata.as_ref().and_then(|m| m.get("imageAttachment")) {
-                    if let Ok(image) = serde_json::from_value::<types::AgentAttachment>(image.clone()) {
-                        turn_images.push(image);
-                    }
-                }
-            }
             messages.push(tool_provider_message(&call, &provider_result));
 
             apply_clean_context_if_requested(&call, &mut messages);
@@ -4310,9 +4342,9 @@ async fn loop_body(
         if !turn_images.is_empty() {
             let clamped = run_core::clamp_attachments(turn_images);
             let text = if clamped.omitted.is_empty() {
-                "Images requested by read_image.".to_string()
+                "Images requested by the agent.".to_string()
             } else {
-                format!("Images requested by read_image. Some images exceeded the per-turn attachment limit: {}", serde_json::json!(clamped.omitted))
+                format!("Images requested by the agent. Some images exceeded the per-turn attachment limit: {}", serde_json::json!(clamped.omitted))
             };
             emit(AgentEvent::UserMessage {
                 run_id: id.clone(), message_id: message_id("image"), text: text.clone(),
@@ -9795,6 +9827,66 @@ mod run_loop_tests {
         let seen = caller.seen_messages.lock().unwrap();
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].len(), 2, "local Chat only sends system and user messages");
+    }
+
+    /// Play the window: wait for the Run's preview request and answer it.
+    async fn answer_preview(runs_dir: &Path, id: &str, act: bool, reply: &str) -> serde_json::Value {
+        for _ in 0..500 {
+            let asked = read_events(runs_dir, id).unwrap_or_default().into_iter().find_map(|e| match e {
+                AgentEvent::ToolProgress { preview_inspection, .. } => preview_inspection,
+                _ => None,
+            });
+            if let Some(asked) = asked {
+                let nonce = asked["requestId"].as_str().unwrap();
+                assert_eq!(preview_inspect::claim(id, nonce), act);
+                assert!(preview_inspect::deliver(id, nonce, reply));
+                return asked;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("no preview request");
+    }
+
+    #[tokio::test]
+    async fn a_look_at_the_preview_reaches_a_model_that_sees_and_only_measures_for_one_that_does_not() {
+        let reply = r#"{"report":{"path":"/test"},"jpeg":"/9j/2Q==","comparison":{"status":"review","attempt":1,"issues":["Overflow"]}}"#;
+        for sees in [true, false] {
+            let id = if sees { "preview-sees" } else { "preview-blind" };
+            crate::model_capabilities::pretend_vision("mock", id, sees);
+            let (runs_dir, root) = sandbox(id);
+            let caller = ScriptedProviderCaller::new(vec![
+                scripted_turn("", vec![scripted_tool_call("look", "preview_inspect", serde_json::json!({"verification":"compare"}))]),
+                scripted_turn("Done.", vec![]),
+            ]);
+            let mut request = test_request(&root, &[]);
+            request.model = id.into();
+            let (asked, _) = tokio::join!(answer_preview(&runs_dir, id, false, reply),
+                drive_loop(Arc::new(FakeSupervisor::with_run(id)), &runs_dir, id, request, caller.clone()));
+            assert_eq!(asked["workspaceRoot"], root);
+            assert_eq!(asked["screenshot"], sees);
+            let seen = caller.seen_messages.lock().unwrap();
+            let tool = seen[1].iter().rfind(|m| m["role"] == "tool").unwrap()["content"].as_str().unwrap();
+            assert!(tool.contains("Possible regression"));
+            assert_eq!(tool.contains("cannot read images"), !sees);
+            let image = seen[1].last().unwrap().get("images").map(|i| i[0].clone());
+            assert_eq!(image, sees.then(|| serde_json::json!("data:image/jpeg;base64,/9j/2Q==")));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_action_in_the_preview_returns_a_receipt_to_the_run_that_asked() {
+        let id = "preview-act";
+        let (runs_dir, root) = sandbox(id);
+        let action = serde_json::json!({"action":"viewport","size":"phone"});
+        let caller = ScriptedProviderCaller::new(vec![
+            scripted_turn("", vec![scripted_tool_call("act", "preview_act", action.clone())]),
+            scripted_turn("Done.", vec![]),
+        ]);
+        let (asked, _) = tokio::join!(answer_preview(&runs_dir, id, true, r#"{"dispatched":true}"#),
+            drive_loop(Arc::new(FakeSupervisor::with_run(id)), &runs_dir, id, test_request(&root, &[]), caller.clone()));
+        assert_eq!(asked["action"], action);
+        let seen = caller.seen_messages.lock().unwrap();
+        assert!(seen[1].last().unwrap()["content"].as_str().unwrap().contains("preview_inspect"));
     }
 
     #[tokio::test]

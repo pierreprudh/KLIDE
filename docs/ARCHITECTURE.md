@@ -138,7 +138,7 @@ Klide/
 │   │   ├── useMemoryReviewCount.ts How many Memory notes wait for review — the Library row's "3 to review"
 │   │   └── useFailedScheduleCount.ts How many schedules failed — Mission Control's row and Scheduled tab ("1 failed")
 │   ├── components/
-│   │   ├── design/              App preview + Design mode — DesignMode.tsx (the pane: page, inspector, comments, review bar), PreviewHost.tsx (keeps the pages alive above conversation switches, one tab per server) + previewTabs.ts (which server gets which tab) + designReview.ts (review → Kit task, page tokens → scales)
+│   │   ├── design/              App preview + Design mode — DesignMode.tsx (the pane: page, inspector, comments, review bar), PreviewHost.tsx (keeps the pages alive above conversation switches, one tab per server) + previewTabs.ts (which server gets which tab) + InspectionSharing.tsx (an agent asks to see or use the page) + previewComparison.ts (before/after) + designReview.ts (review → Kit task, page tokens → scales)
 │   │   ├── WorkspaceRail.tsx    The app's one sidebar — folder card, actions, conversations (Sections / Agent), one-line foot; shared by Focus + workbench
 │   │   ├── WhereItRuns.tsx      "Where it runs" — the logic behind Focus's InlineMenu over the start composer: This Mac or a Remote machine (Claude Code in tmux over SSH)
 │   │   ├── ActivityHeatmap.tsx  52-week run activity grid
@@ -271,6 +271,7 @@ Klide/
     │   ├── main.rs               Entry point (also the `klide ptyd` daemon entry)
     │   ├── lib.rs                Command registration + thin Tauri glue, AI chat dispatch, fs ops, app menu
     │   ├── cli.rs                Login-shell binary resolution + subscription-CLI install/auth status
+    │   ├── preview_snapshot.rs   A picture of the app preview's own rectangle in Klide's window (WKWebView; `preview_snapshot/portable.rs` for WebView2 and WebKitGTK)
     │   ├── design_canvas.rs      The app preview — finds the project's own server, runs its dev script, loopback proxy to a local dev server that injects design_agent.js (the picker) and pipes hot reload; loopback upstreams only
     │   ├── deep_link.rs          `klide://` links — new (pre-filled, never sent) / open file:line / project; parsed + path-checked in Rust, queued until the page drains them
     │   ├── services_menu.rs      "Ask Kit" Services Quick Action — installed/removed from Settings, opens `klide://new?prompt=`
@@ -365,6 +366,7 @@ Klide/
     │       ├── conversation_search.rs Workspace-scoped search over prior Harness transcripts
     │       ├── glob_match.rs      Shared */? matcher (glob tool + command allowlist)
     │       ├── permission.rs      Permission engine — classify, prompt, remember, persist
+    │       ├── preview_inspect.rs `preview_inspect` / `preview_act` — the Run's end of a request the window answers: nonce, wait, one claim per action, result text
     │       ├── permission_relay.rs A Delegate CLI's own permission prompt (Claude Code `--permission-prompt-tool`), raised on the Harness card of the bound Run — same event, slot, scopes
     │       ├── approval_store.rs  HEAD-fingerprinted persisted project approvals
     │       ├── command_allowlist.rs Per-project run_command approvals + wildcard rules

@@ -135,6 +135,8 @@ pub type SessionMap = Arc<Mutex<HashMap<String, BridgeSession>>>;
 pub enum BridgeRequest {
     RequestMove { machine: String },
     PreviewOpen { input: serde_json::Value },
+    PreviewInspect { input: serde_json::Value },
+    PreviewAct { input: serde_json::Value },
     List,
     ReadSkill { command: String },
     SearchConversations { input: serde_json::Value },
@@ -262,7 +264,9 @@ fn execute_history(runs: &std::path::Path, session: &BridgeSession, tool: &str, 
     Ok(serde_json::json!({"text": result.content, "metadata": result.metadata}))
 }
 
-pub type PreviewHook = Box<dyn Fn(&BridgeSession, serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync>;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PreviewOp { Open, Inspect, Act }
+pub type PreviewHook = Box<dyn Fn(&BridgeSession, PreviewOp, serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync>;
 
 pub struct BridgeHooks {
     pub preview: Option<PreviewHook>,
@@ -387,10 +391,15 @@ fn execute_inner(
         _ => "memory_search",
     };
     let history_tool = if matches!(&request, BridgeRequest::ReadConversation { .. }) { "read_conversation" } else { "search_conversations" };
+    let preview_op = match &request {
+        BridgeRequest::PreviewAct { .. } => PreviewOp::Act,
+        BridgeRequest::PreviewInspect { .. } => PreviewOp::Inspect,
+        _ => PreviewOp::Open,
+    };
     let operation = match request {
-        BridgeRequest::PreviewOpen { input } => {
-            if session.terminal { return Err("Mission attempts cannot open a preview.".into()); }
-            return hooks.preview.as_ref().ok_or("Preview requires a local Klide conversation.")?(session, input);
+        BridgeRequest::PreviewOpen { input } | BridgeRequest::PreviewInspect { input } | BridgeRequest::PreviewAct { input } => {
+            if session.terminal { return Err("Mission attempts cannot use the preview.".into()); }
+            return hooks.preview.as_ref().ok_or("Preview requires a local Klide conversation.")?(session, preview_op, input);
         }
         BridgeRequest::RequestMove { machine } => {
             if session.terminal { return Err("A Mission attempt cannot move itself.".into()); }

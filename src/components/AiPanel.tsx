@@ -150,6 +150,8 @@ import { createListenerScope, listen } from "../tauriEvents";
 import { PreviewBinding, PreviewMark, useConversationPreview } from "./design/PreviewHost";
 import { useAppRunning } from "./design/appRunning";
 import { glidePreview } from "./design/previewGlide";
+import { inspectPreview } from "./design/previewInspection";
+import type { PreviewInspection } from "../ipc/design";
 import type { PreviewRequest } from "./design/previewTabs";
 import { promoteDesignOpener, registerDesignOpener } from "../designNavigation";
 import { designDockWidth, isInterfaceConversation } from "./design/designReview";
@@ -2231,9 +2233,13 @@ export function AiPanel({
   // bridge sends it as an event; the conversation it is about picks it up.
   useEffect(() => {
     if (!delegateSession || !workspaceRoot || remoteMachine || sideQuestionParent || effectiveMode !== "goal") return;
-    if (disabledToolsFor("goal", harnessSettings?.toolOverrides).includes("preview_open")) return;
+    const off = disabledToolsFor("goal", harnessSettings?.toolOverrides);
     const scope = createListenerScope();
-    scope.add(listen<PreviewRequest & { runId: string; workspaceRoot: string }>("klide-delegate-preview", ({ payload }) => {
+    if (!off.includes("preview_inspect")) scope.add(listen<{ runId: string; inspection: PreviewInspection }>("klide-delegate-inspect", ({ payload: { runId, inspection } }) => {
+      if (runId !== currentId || inspection.workspaceRoot !== workspaceRoot || (inspection.action && off.includes("preview_act"))) return;
+      void inspectPreview(runId, inspection);
+    }));
+    if (!off.includes("preview_open")) scope.add(listen<PreviewRequest & { runId: string; workspaceRoot: string }>("klide-delegate-preview", ({ payload }) => {
       if (payload.runId !== currentId || payload.workspaceRoot !== workspaceRoot) return;
       openDesign(true, { url: payload.url, fromAgent: true });
     }));
@@ -4276,6 +4282,9 @@ export function AiPanel({
       onOpenCliSession: (session) => onOpenCliSession?.(session),
       onOpenPreview: (url) => {
         if (!remoteMachine && workspaceRoot) openDesign(true, { url, fromAgent: true });
+      },
+      onInspectPreview: (request) => {
+        if (!remoteMachine && !sideQuestionParent && request.workspaceRoot === workspaceRoot) void inspectPreview(currentId, request);
       },
       onFileChanged: (path) => {
         runChangedPathsRef.current.add(path);

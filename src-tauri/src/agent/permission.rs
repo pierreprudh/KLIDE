@@ -124,7 +124,7 @@ impl GateSubject {
             AgentMode::Plan => "plan",
             AgentMode::Goal => "goal",
         };
-        let disabled = request
+        let mut disabled = request
             .disabled_tools
             .iter()
             .filter_map(|entry| match entry.split_once('.') {
@@ -134,6 +134,10 @@ impl GateSubject {
                 _ => Some(entry.clone()),
             })
             .collect::<HashSet<String>>();
+        // An action needs a target from an inspection, and changes the app.
+        if disabled.contains(tools::PREVIEW_INSPECT) || request.native_permission_mode.as_deref() == Some("read-only") {
+            disabled.insert(tools::PREVIEW_ACT.into());
+        }
         // Code Mode is off unless the person switched it on, never offered to
         // a local model, and never a way around a read Tool turned off for
         // this Mode: a script may only call what the Run could call directly.
@@ -175,7 +179,7 @@ impl GateSubject {
         }
         if self.disabled.contains(name) || (name == super::script::RUN_SCRIPT_TOOL && !self.script_offered)
             || (name == super::read_many::READ_MANY_TOOL && !self.read_many_offered)
-            || (name == tools::PREVIEW_OPEN && self.lineage != RunLineage::Conversation)
+            || (matches!(name, tools::PREVIEW_OPEN | tools::PREVIEW_INSPECT | tools::PREVIEW_ACT) && self.lineage != RunLineage::Conversation)
             || (name == tools::REQUEST_MOVE_TOOL && !self.move_offered)
             || (name == super::completion::TOOL && !self.contract_offered) {
             return Err(BlockReason::Disabled);
@@ -879,6 +883,25 @@ mod tests {
         assert!(!allowed(&r));
         r.mission_id = None;
         r.side_question_of = Some("main".into());
+        assert!(!allowed(&r));
+    }
+
+    #[test]
+    fn preview_actions_need_work_and_inspection_even_with_full_auto() {
+        let allowed = |r: &StartRunRequest| GateSubject::from_request(r)
+            .permits(tools::PREVIEW_ACT, Some(ToolKind::ActPreview)).is_ok();
+        let mut r = subject_request("goal", &[]);
+        r.auto_approve_commands = Some(true);
+        assert!(allowed(&r));
+        assert!(!allowed(&subject_request("plan", &[])));
+        assert!(!allowed(&subject_request("goal", &["goal.preview_act"])));
+        for off in ["preview_inspect", "goal.preview_inspect"] {
+            assert!(!allowed(&subject_request("goal", &[off])));
+        }
+        r.native_permission_mode = Some("read-only".into());
+        assert!(!allowed(&r));
+        r.native_permission_mode = None;
+        r.parent_id = Some("main".into());
         assert!(!allowed(&r));
     }
 

@@ -482,3 +482,217 @@ test("the mark is there only while the app runs", async ({ page }) => {
   await page.evaluate(() => window.dispatchEvent(new Event("fixture-server-offline")));
   await expect(mark(page)).toHaveCount(0, { timeout: 9000 });
 });
+
+// ── an agent looks at the page, or uses it ──
+
+type Reply = { error?: string; dispatched?: boolean; jpeg?: string; report?: any; comparison?: any };
+const ask = (page: Page) => page.getByRole("dialog", { name: "Share the page" });
+const allow = (page: Page) => page.getByRole("dialog", { name: "Allow an action" });
+const stopSharing = (page: Page) => page.getByRole("button", { name: "Stop sharing with Kit" });
+
+async function openForAgent(page: Page, theme = "klide-light") {
+  await page.goto(`/preview/workspace-app.html?preview=agent&theme=${theme}`);
+  await expect(page.locator('[data-agent-fixture="ready"]')).toBeAttached();
+  const app = page.frameLocator(frame);
+  await expect(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-preview-request")));
+    await expect(app.getByText("12,486")).toBeVisible({ timeout: 900 });
+  }).toPass({ timeout: 7000 });
+  return app;
+}
+const send = (page: Page, detail: object = {}) => page.evaluate(d => {
+  delete document.body.dataset.inspection;
+  window.dispatchEvent(new CustomEvent("fixture-inspect", { detail: d }));
+}, detail);
+async function reply(page: Page): Promise<Reply> {
+  await expect(page.locator("body")).toHaveAttribute("data-inspection", /.+/, { timeout: 12_000 });
+  return JSON.parse((await page.locator("body").getAttribute("data-inspection"))!);
+}
+const look = async (page: Page, detail: object = {}) => { await send(page, detail); return reply(page); };
+const share = async (page: Page, detail: object = {}) => { await send(page, detail); await ask(page).getByRole("button", { name: "Share", exact: true }).click(); return reply(page); };
+/** The picture the window would take: one plain colour. */
+const paint = (page: Page, color: string) => page.evaluate(c => {
+  const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = c; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  document.body.dataset.sampleJpeg = canvas.toDataURL("image/jpeg").split(",")[1];
+}, color);
+
+test("an agent sees the page only after a yes, without what is private", async ({ page }) => {
+  const app = await openForAgent(page);
+  await send(page);
+  await ask(page).getByRole("button", { name: "Don’t share" }).click();
+  expect((await reply(page)).error).toContain("said no");
+
+  await page.route("**/missing-api?*", route => route.fulfill({ status: 503, body: "private-body" }));
+  await page.route("**/slow", () => {});
+  await app.locator("body").evaluate(async () => {
+    await fetch("/missing-api?token=secret-example");
+    console.error("Example error token=secret-example");
+    // Cancelled by the app itself, as when a search is typed over.
+    const old = new XMLHttpRequest();
+    old.open("GET", "/slow"); old.send(); old.abort();
+    const stop = new AbortController();
+    const gone = fetch("/slow", { signal: stop.signal }).catch(() => {});
+    stop.abort(); await gone;
+  });
+  const first = await share(page);
+  expect(first.jpeg).toBeUndefined();
+  expect(first.report.noScreenshot).toBe("it could not be taken");
+  expect(first.report.errors.map((e: { kind: string; message: string }) => `${e.kind} ${e.message}`)).toEqual(["network fetch 503 /missing-api", "console Example error token=[redacted]"]);
+  expect(JSON.stringify(first)).not.toMatch(/secret-example|private-body/);
+
+  await paint(page, "white");
+  expect((await look(page)).jpeg).toBeTruthy();
+  await app.getByText("12,486").evaluate(el => el.setAttribute("data-klide-private", ""));
+  const hidden = await look(page);
+  expect(hidden.jpeg).toBeUndefined();
+  expect(JSON.stringify(hidden)).not.toContain("12,486");
+  await app.locator("[data-klide-private]").evaluate(el => el.removeAttribute("data-klide-private"));
+
+  // A picture is of the window, so nothing of Klide's may lie on the page.
+  await page.locator(frame).evaluate(f => {
+    const at = f.getBoundingClientRect(), tip = document.createElement("div");
+    tip.id = "cover"; tip.setAttribute("role", "tooltip"); tip.textContent = "Private tooltip";
+    tip.style.cssText = `position:fixed;left:${at.left + 50}px;top:${at.top + 50}px;z-index:99999;pointer-events:none`;
+    document.body.append(tip);
+  });
+  expect((await look(page)).error).toContain("covers");
+  await page.locator("#cover").evaluate(el => el.remove());
+
+  // Behind another window nothing is drawn: it says so instead of waiting for a frame.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    (window as unknown as { raf: unknown }).raf = window.requestAnimationFrame;
+    window.requestAnimationFrame = () => 0;
+  });
+  expect((await look(page)).error).toContain("hidden behind another");
+  await page.evaluate(() => {
+    delete (document as { hidden?: boolean }).hidden;
+    window.requestAnimationFrame = (window as unknown as { raf: typeof requestAnimationFrame }).raf;
+  });
+
+  await stopSharing(page).click();
+  await send(page);
+  await ask(page).getByRole("button", { name: "Without pictures" }).click();
+  expect((await reply(page)).report.noScreenshot).toContain("measurements only");
+  await expect(stopSharing(page)).toContainText("Sharing layout");
+  // Closing the pane ends it.
+  await shut(page).click();
+  await mark(page).click();
+  await expect(app.getByText("12,486")).toBeVisible();
+  await send(page);
+  await expect(ask(page)).toBeVisible();
+});
+
+test("an error stays in the report until the page loads again", async ({ page }) => {
+  const app = await openForAgent(page);
+  await page.clock.install();
+  await share(page, { verification: "baseline" });
+  await app.locator("body").evaluate(() => console.error("Still broken"));
+  const broken = await look(page, { verification: "compare" });
+  expect(broken.comparison).toMatchObject({ status: "review", attempt: 1, issues: ["console: Still broken"] });
+  await page.clock.fastForward(5 * 60_000);
+  expect((await look(page, { verification: "compare" })).comparison).toMatchObject({ status: "review", attempt: 2, resolved: [] });
+  await send(page, { action: { action: "navigate", path: "/preview/preview-sample.html?view=traffic" } });
+  await allow(page).getByRole("button", { name: "Allow once" }).click();
+  expect((await reply(page)).dispatched).toBe(true);
+  await expect.poll(async () => (await look(page)).report?.errors?.length).toBe(0);
+  expect((await look(page, { verification: "compare" })).comparison).toMatchObject({ status: "clear", resolved: ["console: Still broken"] });
+});
+
+test("an action waits for its yes as long as it takes, and only then acts, once", async ({ page }) => {
+  const app = await openForAgent(page);
+  await page.clock.install();
+  const tab = (await share(page)).report.elements.find((e: { label: string }) => e.label === "Page views").target;
+  const click = { action: { action: "click", target: tab } };
+  await send(page, click);
+  await expect(allow(page)).toContainText("Click “Page views”");
+  const before = await page.evaluate(() => (window as unknown as { fixtureAsked: number }).fixtureAsked);
+  for (let minute = 0; minute < 10; minute++) await page.clock.runFor(60_000);
+  await expect(allow(page)).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { fixtureAsked: number }).fixtureAsked)).toBeGreaterThan(before + 60);
+  await expect(app.getByText("12,486")).toBeVisible();
+  await allow(page).getByRole("button", { name: "Allow once" }).click();
+  expect(await reply(page)).toEqual({ dispatched: true });
+  await expect(app.getByText("24,108")).toBeVisible();
+
+  // The next look says what it changed, and that is no attempt at a repair.
+  const after = (await look(page)).comparison;
+  expect(after).toMatchObject({ status: "clear", attempt: 0 });
+  expect(after.changes.join()).toContain("24,108");
+  expect((await look(page)).comparison).toBeUndefined();
+  // A spent target is no target.
+  expect((await look(page, click)).error).toContain("preview_inspect first");
+});
+
+test("a question goes away with the run that asked, and a late yes does nothing", async ({ page }) => {
+  await openForAgent(page);
+  await share(page);
+  const scroll = { action: { action: "scroll", deltaY: 200 } };
+  await send(page, scroll);
+  await expect(allow(page)).toBeVisible();
+  await page.evaluate(() => { document.body.dataset.runStopped = "true"; });
+  await expect(allow(page)).toHaveCount(0, { timeout: 8000 });
+  await page.evaluate(() => { delete document.body.dataset.runStopped; document.body.dataset.cancelled = "true"; });
+  await send(page, scroll);
+  await allow(page).getByRole("button", { name: "Allow once" }).click();
+  expect((await reply(page)).error).toContain("nothing was done");
+});
+
+test("an agent fills, sizes and scrolls the page it saw, not one that changed", async ({ page }) => {
+  const app = await openForAgent(page);
+  const act = async (action: object) => {
+    await send(page, { action });
+    await allow(page).getByRole("button", { name: "Allow once" }).click();
+    return reply(page);
+  };
+  await share(page);
+  expect(await act({ action: "viewport", size: "phone" })).toEqual({ dispatched: true });
+  expect((await look(page)).report.viewport.width).toBe(390);
+  await app.locator("body").evaluate(body => {
+    body.style.minHeight = "2000px";
+    const field = document.createElement("input");
+    field.placeholder = "Find a page";
+    field.style.cssText = "position:fixed;top:10px;left:8px;z-index:5";
+    field.addEventListener("input", () => { field.dataset.changed = "yes"; });
+    body.append(field);
+  });
+  const field = app.getByPlaceholder("Find a page");
+  const target = async () => (await look(page)).report.elements.find((e: { action?: string }) => e.action === "fill").target;
+  expect(await act({ action: "fill", target: await target(), value: "Test phrase" })).toEqual({ dispatched: true });
+  await expect(field).toHaveValue("Test phrase");
+  await expect(field).toHaveAttribute("data-changed", "yes");
+  expect(JSON.stringify(await look(page))).not.toContain("Test phrase");
+
+  await send(page, { action: { action: "fill", target: await target(), value: "Other" } });
+  await expect(allow(page)).toBeVisible();
+  await field.evaluate(el => el.setAttribute("type", "password"));
+  await allow(page).getByRole("button", { name: "Allow once" }).click();
+  expect((await reply(page)).error).toContain("nothing was done");
+  await field.evaluate(el => el.remove());
+  await look(page);
+  expect(await act({ action: "scroll", deltaY: 200 })).toEqual({ dispatched: true });
+  expect((await look(page)).report.viewport.scrollY).toBe(200);
+});
+
+test("a change is held against its baseline until sharing stops", async ({ page }) => {
+  const app = await openForAgent(page);
+  await paint(page, "white");
+  expect((await share(page, { verification: "baseline" })).jpeg).toBeTruthy();
+  await app.locator("body").evaluate(el => { el.style.minWidth = "1300px"; });
+  await paint(page, "black");
+  const broken = (await look(page, { verification: "compare" })).comparison;
+  expect(broken).toMatchObject({ status: "review", attempt: 1, changedPercent: 100 });
+  expect(broken.issues).toContain("The page is wider than its view");
+  expect(broken.images).toHaveLength(2);
+  await app.locator("body").evaluate(el => { el.style.minWidth = ""; });
+  await paint(page, "white");
+  const fixed = (await look(page, { verification: "compare" })).comparison;
+  expect(fixed).toMatchObject({ status: "clear", attempt: 2, changedPercent: 0 });
+  expect(fixed.resolved).toEqual(broken.issues);
+  const measured = await look(page, { verification: "compare", screenshot: false });
+  expect(measured.jpeg).toBeUndefined();
+  expect(measured.comparison.images).toBeUndefined();
+  await stopSharing(page).click();
+  expect((await share(page, { verification: "compare" })).error).toContain("no baseline");
+});
