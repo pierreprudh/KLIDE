@@ -6,6 +6,7 @@ import { githubObserverLabel, githubObserverDetail, githubObserverDuration, foll
 import { openGitPr } from "../../gitNavigation";
 import { openExternal } from "../../externalLink";
 import { notify } from "../../toast";
+import { CheckIcon } from "../../icons";
 import { DotGridLoader } from "./icons";
 import { readObserverCards, saveObserverCard } from "../../agent/observerCards";
 
@@ -65,14 +66,35 @@ export function GithubWatchCard({ cached, read, onRead, running, stopped, restor
   const openOnline = () => {
     if (watch) void openExternal(watch.prUrl || watch.url).catch(error => notify(String(error), { tone: "error" }));
   };
-  const card = (inSidebar: boolean) => <div className={inSidebar ? "klide-island-card" : "github-observer-container"}><section className={`github-observer github-observer-${tone}${inSidebar ? " github-observer-sidebar klide-island-surface" : ""}`} aria-label={inSidebar ? "GitHub Actions in side panel" : "GitHub Actions observer"}>
+  const online = watch && <button className="github-observer-action github-observer-online" onClick={openOnline} aria-label="Open in GitHub">GitHub</button>;
+  const gitPanel = watch?.prNumber && watch.localRepo === watch.repo && <button className="github-observer-action" onClick={() => openGitPr(watch.cwd, watch.prNumber!)} aria-label="Open in Git panel">Git panel</button>;
+  // A pull request that is over says so; its checks no longer matter.
+  const over = watch?.prState === "merged" ? "Merged" : watch?.prState === "closed" ? "Closed" : "";
+  const section = <div className="klide-island-card"><section className={`klide-island-surface klide-sheet-github github-observer-${tone}`} aria-label="GitHub Actions in side panel">
+    <LinkMark site="github" size={16} />
+    <span className="klide-result-island-title">{prLabel}</span>
+    <span className="klide-sheet-swap">
+      <span className="klide-sheet-status" role="status" aria-live="polite" title={restored ? "Saved GitHub status; the original watcher is no longer running" : state || undefined}>
+        {over ? tone === "passed" && <CheckIcon size={14} /> : watch?.status !== "completed" && !stopped && !restored
+          ? <DotGridLoader size={14} label="Checking GitHub" />
+          : tone === "passed" && <CheckIcon size={14} />}
+        <span>{over || label}</span>
+        {!over && (detail || duration) && <span className="klide-sheet-figure">{detail.replace(/^(\d+)\/(\d+)$/, "$1 of $2") || duration}</span>}
+      </span>
+      <span className="klide-sheet-actions">
+        {running && onStop && <button onClick={onStop} className="github-observer-action">Stop</button>}
+        {online}{gitPanel}
+      </span>
+    </span>
+  </section></div>;
+  const card = <div className="github-observer-container"><section className={`github-observer github-observer-${tone}`} aria-label="GitHub Actions observer">
     <div className="github-observer-identity">
-      <LinkMark site="github" size={inSidebar ? 16 : 36} />
+      <LinkMark site="github" size={36} />
       <span className="github-observer-pr">{prLabel}</span>
     </div>
     <div className="github-observer-content">
       {watch?.status !== "completed" && !stopped && !restored
-        ? <DotGridLoader size={inSidebar ? 16 : 18} label="Checking GitHub" />
+        ? <DotGridLoader size={18} label="Checking GitHub" />
         : <span className="github-observer-indicator" aria-hidden="true">{tone === "passed" ? "✓" : tone === "failed" ? "!" : ""}</span>}
       <div className="github-observer-line" role="status" aria-live="polite">
         <span className="github-observer-status">{label}{detail && <small className="github-observer-detail">{detail}</small>}</span>
@@ -81,15 +103,15 @@ export function GithubWatchCard({ cached, read, onRead, running, stopped, restor
       </div>
     </div>
       <div className="github-observer-actions">
-        {watch && <button className="github-observer-action github-observer-online" onClick={openOnline} aria-label="Open in GitHub">{inSidebar ? "GitHub" : "Open in GitHub"}<span className="github-observer-arrow" aria-hidden="true">↗</span></button>}
-        {watch?.prNumber && watch.localRepo === watch.repo && <button className="github-observer-action" onClick={() => openGitPr(watch.cwd, watch.prNumber!)} aria-label="Open in Git panel">{inSidebar ? "Git panel" : "Open in Git panel"}<span className="github-observer-arrow" aria-hidden="true">↗</span></button>}
+        {watch && <button className="github-observer-action github-observer-online" onClick={openOnline} aria-label="Open in GitHub">Open in GitHub<span className="github-observer-arrow" aria-hidden="true">↗</span></button>}
+        {watch?.prNumber && watch.localRepo === watch.repo && <button className="github-observer-action" onClick={() => openGitPr(watch.cwd, watch.prNumber!)} aria-label="Open in Git panel">Open in Git panel<span className="github-observer-arrow" aria-hidden="true">↗</span></button>}
       </div>
   </section></div>;
   return <>
-    {card(false)}
+    {card}
     {sidebar?.target && createPortal(sidebar.folded
       ? <button type="button" className="klide-result-mark klide-island-mark" onClick={sidebar.onUnfold}
           aria-label={`Show GitHub watcher — ${label}`} title={label}><LinkMark site="github" size={16} /></button>
-      : card(true), sidebar.target)}
+      : section, sidebar.target)}
   </>;
 }

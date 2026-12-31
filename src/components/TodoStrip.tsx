@@ -12,7 +12,7 @@ import {
   type TodoMoment,
 } from "../todoHistory";
 import { useElapsed } from "./ai/WorkingRow";
-import { PlanIcon } from "../icons";
+import { CheckIcon as PlainCheck, PlanIcon } from "../icons";
 import "./todoStrip.css";
 
 type TodoStore = {
@@ -282,7 +282,12 @@ function useFigureInk(text: string): FigureInk {
   return ink;
 }
 
-export function StepMark({ index, state }: { index: number; state: "todo" | "active" | "done" }) {
+export function StepMark({ index, state, quiet = false }: {
+  index: number;
+  state: "todo" | "active" | "done";
+  /** A closed step is a check in the text's own grey, not a filled disc. */
+  quiet?: boolean;
+}) {
   // A whole-pixel radius keeps the 1px track on the pixel grid: 7 at 16px puts
   // the hairline on 6.5–7.5, one crisp ring at 1x and a clean pair at 2x.
   const r = MARK / 2 - 1;
@@ -303,8 +308,8 @@ export function StepMark({ index, state }: { index: number; state: "todo" | "act
         placeItems: "center",
         boxSizing: "border-box",
         // opaque so the thread breaks cleanly at each node
-        background: state === "done" ? "var(--accent)" : "var(--klide-todo-ground, var(--bg-elevated))",
-        color: state === "done" ? "var(--bg-elevated)" : active ? "var(--fg-strong)" : "var(--fg-dim)",
+        background: quiet ? "transparent" : state === "done" ? "var(--accent)" : "var(--klide-todo-ground, var(--bg-elevated))",
+        color: state === "done" ? (quiet ? "var(--fg-subtle)" : "var(--bg-elevated)") : active ? "var(--fg-strong)" : "var(--fg-dim)",
       }}
     >
       {state !== "done" && (
@@ -324,7 +329,7 @@ export function StepMark({ index, state }: { index: number; state: "todo" | "act
           {ring("klide-todo-ring-head")}
         </svg>
       )}
-      {state === "done" ? <CheckIcon /> : <Figure n={index + 1} />}
+      {state === "done" ? quiet ? <PlainCheck size={14} /> : <CheckIcon /> : <Figure n={index + 1} />}
     </span>
   );
 }
@@ -454,13 +459,13 @@ function TodoRow({
       style={{ position: "relative", animationDelay: `${enterDelay + Math.min(index, 7) * ROW_STAGGER_MS}ms` }}
     >
       {/* thread in: filled once the task above is done */}
-      {index > 0 && (
+      {index > 0 && !roomy && (
         <span aria-hidden className="klide-todo-link" data-filled={threadInFilled ? "1" : "0"} style={{ top: 0, height: roomy ? 15 : 12, left: MARK / 2 - 0.5 }}>
           <i />
         </span>
       )}
       {/* thread out: filled once this task is done; runs on through the open drawer */}
-      {(!isLast || open) && (
+      {!roomy && (!isLast || open) && (
         <span aria-hidden className="klide-todo-link" data-filled={item.done ? "1" : "0"} style={{ top: roomy ? 15 : 12, bottom: isLast ? 6 : 0, left: MARK / 2 - 0.5 }}>
           <i />
         </span>
@@ -479,11 +484,11 @@ function TodoRow({
           alignItems: roomy ? "start" : "center",
           columnGap: RIGHT_GAP,
           minHeight: roomy ? 30 : 24,
-          padding: 0,
+          padding: roomy ? "0 10px" : 0,
         }}
       >
         <span style={{ display: "grid", marginTop: roomy ? 7 : 0 }}>
-          <StepMark index={index} state={state} />
+          <StepMark index={index} state={state} quiet={roomy} />
         </span>
         <span
           style={{
@@ -495,8 +500,8 @@ function TodoRow({
             fontSize: roomy ? 13 : 12.5,
             lineHeight: "18px",
             fontWeight: active ? 500 : 400,
-            color: item.done ? "var(--fg-dim)" : active ? "var(--fg-strong)" : "var(--fg-subtle)",
-            textDecoration: item.done ? "line-through" : "none",
+            color: roomy ? (item.done ? "var(--fg-subtle)" : active ? "var(--fg-strong)" : "var(--fg)") : item.done ? "var(--fg-dim)" : active ? "var(--fg-strong)" : "var(--fg-subtle)",
+            textDecoration: item.done && !roomy ? "line-through" : "none",
             textDecorationColor: item.done ? "color-mix(in srgb, var(--fg-dim) 55%, transparent)" : undefined,
             transition: "color var(--motion-slow) var(--ease-soft)",
           }}
@@ -535,7 +540,7 @@ function TodoRow({
 
       <div className="klide-todo-drawer" data-open={open ? "1" : "0"} aria-hidden={!open}>
         <div>
-          <div style={{ padding: `2px ${iconColumn && iconColumn + RIGHT_GAP}px 6px ${MARK + RIGHT_GAP}px`, display: "flex", flexDirection: "column", gap: 1 }}>
+          <div style={{ padding: `2px ${iconColumn && iconColumn + RIGHT_GAP}px 6px ${MARK + RIGHT_GAP + (roomy ? 10 : 0)}px`, display: "flex", flexDirection: "column", gap: 1 }}>
             {history.moments.map((moment, i) => (
               <MomentLine key={`${moment.kind}-${moment.at}-${i}`} moment={moment} index={i} planStart={planStart} />
             ))}
@@ -796,8 +801,8 @@ export function TodoStrip({
   // click would clip its last lines under the list's edge.
   useLayoutEffect(() => {
     if (!listInner) return;
-    setContentHeight(listInner.scrollHeight);
-    const observer = new ResizeObserver(() => setContentHeight(listInner.scrollHeight));
+    setContentHeight(listInner.offsetHeight);
+    const observer = new ResizeObserver(() => setContentHeight(listInner.offsetHeight));
     observer.observe(listInner);
     return () => observer.disconnect();
   }, [listInner, items, open, openRow]);
@@ -866,7 +871,7 @@ export function TodoStrip({
           pointerEvents: "auto",
           position: "relative",
           width: island ? "100%" : "min(620px, calc(100% - 48px))",
-          padding: island ? "0 16px" : "10px 16px 0",
+          padding: island ? 0 : "10px 16px 0",
           display: "grid",
           gridTemplateRows: "auto auto minmax(0, 1fr)",
           overflow: "hidden",
@@ -893,8 +898,9 @@ export function TodoStrip({
             gridTemplateColumns: island ? `${MARK}px minmax(0, 1fr) auto auto` : `${MARK}px minmax(0, 1fr) auto ${iconColumn}px`,
             alignItems: "center",
             columnGap: RIGHT_GAP,
-            minHeight: island ? 42 : undefined,
-            paddingBottom: island ? 0 : 9,
+            minHeight: island ? 36 : undefined,
+            padding: island ? "0 10px" : undefined,
+            ...(island ? undefined : { paddingBottom: 9 }),
             cursor: "default",
           }}
         >
@@ -903,11 +909,11 @@ export function TodoStrip({
               number when no run is alive, and the check — popping in, with
               "Completed" beside the count — once every step has closed. So the
               collapsed card still says where things stand. */}
-          <StepMark
+          {island ? <PlanIcon size={16} style={{ color: "var(--fg-subtle)" }} /> : <StepMark
             key={allDone ? "done" : "live"}
             index={allDone ? total - 1 : Math.max(firstOpen, 0)}
             state={allDone ? "done" : running ? "active" : "todo"}
-          />
+          />}
           {island ? (
             // The conversation is right there, so the goal would say it twice;
             // the island names itself the way the Git island does.
@@ -916,7 +922,7 @@ export function TodoStrip({
             <GoalLine goal={goal} size={12.5} />
           )}
           <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-            {allDone && (
+            {allDone && !island && (
               <span className="klide-todo-completed" aria-label="Plan completed">
                 Completed
               </span>
@@ -924,7 +930,7 @@ export function TodoStrip({
             {!island && <CountLabel done={done} total={total} />}
           </span>
           <span className={island ? "klide-todo-end" : undefined} style={island ? undefined : { display: "flex", alignItems: "center", gap: 2 }}>
-            {island && <span className="klide-todo-rest"><CountLabel done={done} total={total} /></span>}
+            {island && <span className="klide-todo-rest klide-sheet-figure">{allDone ? "Completed" : `${done} of ${total}`}</span>}
             {!island && (
               <span style={{ width: ICON, height: ICON, display: "grid", placeItems: "center", color: "var(--fg-dim)" }}>
                 <ChevronIcon open={open} />
@@ -958,14 +964,14 @@ export function TodoStrip({
           style={{
             position: "relative",
             overflowY: "auto",
-            marginLeft: -3,
+            marginLeft: island ? 0 : -3,
             height: open ? listHeight : 0,
             opacity: open ? 1 : 0,
           }}
         >
           {/* 3px of ring room on the left is paid for by the scroller's margin, so
               the marks still start where the header text does */}
-          <div ref={setListInner} style={{ padding: island ? "2px 0 6px 3px" : "8px 0 10px 3px" }}>
+          <div ref={setListInner} style={{ padding: island ? 0 : "8px 0 10px 3px" }}>
             {visibleItems.map((item, idx) => (
               <TodoRow
                 key={item.id}

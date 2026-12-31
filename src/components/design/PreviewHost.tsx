@@ -147,7 +147,7 @@ export function PreviewMark({ shown, onOpen }: { shown: boolean; onOpen: () => v
   return (
     <div className="klide-preview-mark" data-shown={shown || undefined}>
       <button type="button" className="klide-ws-icon" aria-label="App preview" title="Show the running app (⌘⇧B)" onClick={onOpen}>
-        <PreviewIcon size={16} />
+        <PreviewIcon size={17} />
       </button>
     </div>
   );
