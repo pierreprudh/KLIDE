@@ -65,9 +65,9 @@ export function ConversationObservers({ runId, onFollowup, sidebar, onGithubPres
   if (!observers.length) return null;
   return <div aria-label="Background observers" style={{ margin: "12px 0", color: "var(--fg-subtle)", fontSize: 12 }}>
     {hasGithub && sidebar?.folded && sidebar.target && createPortal(
-      <button type="button" className="github-observer-mark" onClick={sidebar.onUnfold}
+      <button type="button" className="klide-result-mark klide-island-mark" onClick={sidebar.onUnfold}
         aria-label="Show GitHub watchers" title="GitHub watchers">
-        <LinkMark site="github" size={22} />
+        <LinkMark site="github" size={16} />
       </button>, sidebar.target)}
     {observers.map((observer) => {
       const index = observer.githubWatch ? observerMessageIndex(msgs, observer.id) : null;

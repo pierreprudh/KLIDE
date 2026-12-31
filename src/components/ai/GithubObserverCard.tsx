@@ -65,14 +65,14 @@ export function GithubWatchCard({ cached, read, onRead, running, stopped, restor
   const openOnline = () => {
     if (watch) void openExternal(watch.prUrl || watch.url).catch(error => notify(String(error), { tone: "error" }));
   };
-  const card = (inSidebar: boolean) => <div className="github-observer-container"><section className={`github-observer github-observer-${tone}${inSidebar ? " github-observer-sidebar" : ""}`} aria-label={inSidebar ? "GitHub Actions in side panel" : "GitHub Actions observer"}>
+  const card = (inSidebar: boolean) => <div className={inSidebar ? "klide-island-card" : "github-observer-container"}><section className={`github-observer github-observer-${tone}${inSidebar ? " github-observer-sidebar klide-island-surface" : ""}`} aria-label={inSidebar ? "GitHub Actions in side panel" : "GitHub Actions observer"}>
     <div className="github-observer-identity">
-      <LinkMark site="github" size={inSidebar ? 28 : 36} />
+      <LinkMark site="github" size={inSidebar ? 16 : 36} />
       <span className="github-observer-pr">{prLabel}</span>
     </div>
     <div className="github-observer-content">
       {watch?.status !== "completed" && !stopped && !restored
-        ? <DotGridLoader size={18} label="Checking GitHub" />
+        ? <DotGridLoader size={inSidebar ? 16 : 18} label="Checking GitHub" />
         : <span className="github-observer-indicator" aria-hidden="true">{tone === "passed" ? "✓" : tone === "failed" ? "!" : ""}</span>}
       <div className="github-observer-line" role="status" aria-live="polite">
         <span className="github-observer-status">{label}{detail && <small className="github-observer-detail">{detail}</small>}</span>
@@ -88,8 +88,8 @@ export function GithubWatchCard({ cached, read, onRead, running, stopped, restor
   return <>
     {card(false)}
     {sidebar?.target && createPortal(sidebar.folded
-      ? <button type="button" className="github-observer-mark" onClick={sidebar.onUnfold}
-          aria-label={`Show GitHub watcher — ${label}`} title={label}><LinkMark site="github" size={22} /></button>
+      ? <button type="button" className="klide-result-mark klide-island-mark" onClick={sidebar.onUnfold}
+          aria-label={`Show GitHub watcher — ${label}`} title={label}><LinkMark site="github" size={16} /></button>
       : card(true), sidebar.target)}
   </>;
 }

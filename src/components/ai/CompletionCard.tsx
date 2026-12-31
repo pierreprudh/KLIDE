@@ -369,12 +369,15 @@ export function CompletionCard({ completion, disabled, onReview, onOpenArtifact,
     // Closed column: icons only. Same pill as the plan's reopen mark — icon
     // and count, nothing else — and the same job: bring the column back.
     return (
-      <div className="klide-result-entry" data-variant="island" data-folded="1">
+      <div className="klide-result-entry klide-island-mark" data-variant="island" data-folded="1">
         <button type="button" className="klide-result-mark" onClick={onUnfold}
           aria-label={`Open the side panel — ${spoken.toLowerCase()}`}
           title="Open the side panel">
-          {mark}
+          {/* The count leads, so every mark's icon stands in one line down the
+              corner. A stack of documents reads left to right: "+2" follows. */}
+          {stack.length > 0 && mark}
           {count && <span className="klide-result-meta">{count}</span>}
+          {stack.length === 0 && mark}
         </button>
       </div>
     );
@@ -404,8 +407,8 @@ export function CompletionCard({ completion, disabled, onReview, onOpenArtifact,
       documentCount > 0 ? `${documentCount} document${documentCount === 1 ? "" : "s"}` : "",
     ].filter(Boolean).join(GAP);
     return (
-      <div className="klide-result-entry" data-variant="island" data-open="1">
-        <section className="klide-result-island" data-open="1" aria-label={title}>
+      <div className="klide-result-entry klide-island-card" data-variant="island" data-open="1">
+        <section className="klide-result-island klide-island-surface" data-open="1" aria-label={title}>
           <div className="klide-result-island-header" title={spoken} data-attention={attention > 0 ? "1" : undefined}>
             <span className="klide-result-island-title">{heading}</span>
             <span className="klide-result-island-spacer" />

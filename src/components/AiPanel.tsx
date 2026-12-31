@@ -10,6 +10,8 @@ import { turnSubagents } from "./ai/turnSubagents";
 import { SideQuestionText } from "./ai/SideQuestionText";
 import { SideQuestionResize } from "./ai/SideQuestionResize";
 import "./ai/sideQuestions.css";
+import "./ai/islandColumn.css";
+import { useColumnFold } from "./ai/useColumnFold";
 import { PARENT_SNAPSHOT, sideQuestionDirective, sideQuestionModel, sideQuestionContext } from "./ai/sideQuestions";
 import { useProviderMenu } from "../hooks/useProviderMenu";
 import { providerMenuStacks } from "./providerMenuViews";
@@ -3546,6 +3548,7 @@ export function AiPanel({
   // the column itself takes a switch. A parked question overrides it: that
   // card holds the run, and hiding the run's own question would strand it.
   const [sidePanelHidden, setSidePanelHidden] = useState(false);
+  const columnFold = useColumnFold(sidePanelHidden);
   useEffect(() => {
     if (missionPresent) setSidePanelHidden(false);
   }, [currentId, missionPresent]);
@@ -3698,7 +3701,7 @@ export function AiPanel({
     observerUp: githubPresence.runId === currentId && githubPresence.present,
     missionUp: missionPresent,
     previewMark,
-    hidden: sidePanelHidden || columnYields,
+    hidden: columnFold.folded || columnYields,
     canvasWidth,
   });
 
@@ -5342,10 +5345,12 @@ export function AiPanel({
       {variant === "focus" && (
         <div
           className="klide-island-column"
+          data-folding={columnFold.leaving}
           style={{
             position: "absolute",
             top: 16,
-            right: 18,
+            // 18px from the edge, less the 12px the column keeps for shadows.
+            right: 6,
             zIndex: 6,
             width: `min(${column.width}px, calc(100% - 36px))`,
             display: "flex",
@@ -5360,7 +5365,7 @@ export function AiPanel({
             // the space the others are not using instead of standing as a
             // block of its own; the others keep their natural size, since a
             // flex item does not shrink below its content.
-            bottom: 16,
+            bottom: 0,
             overflowY: "auto",
             overscrollBehavior: "contain",
             // The column is only geometry; each card takes its own clicks
@@ -5380,7 +5385,7 @@ export function AiPanel({
               the reduced-motion guard). */}
           <div className="klide-island-head">
             {canPreview && <PreviewMark shown={previewMark} onOpen={() => openDesign(true)} />}
-            <div className="klide-island-close-slot" data-shown={column.showClose ? "1" : undefined}>
+            <div className="klide-island-close-slot" data-shown={column.showClose && columnFold.leaving !== "cards" ? "1" : undefined}>
               <button
                 tabIndex={column.showClose ? undefined : -1}
                 aria-hidden={column.showClose ? undefined : true}
@@ -5422,9 +5427,9 @@ export function AiPanel({
             onPresenceChange={setPlanSlot}
           />
           )}
-          {missionPresent && <div style={{ pointerEvents: "auto", flexShrink: 0, alignSelf: column.planFolded ? "flex-end" : "stretch" }}>
+          {missionPresent && <div className={column.planFolded ? "klide-island-mark" : "klide-island-card"} style={{ pointerEvents: "auto", flexShrink: 0, alignSelf: column.planFolded ? "flex-end" : "stretch" }}>
             {column.planFolded
-              ? <button type="button" className="github-observer-mark" aria-label="Show Mission" title="Mission" onClick={openSidePanel}><MissionWorkflowIcon size={22} /></button>
+              ? <button type="button" className="klide-result-mark" aria-label="Show Mission" title="Mission" onClick={openSidePanel}><MissionWorkflowIcon size={16} /></button>
               : <MissionLibrary workspaceRoot={workspaceRoot ?? null} coordinatorRunId={currentId} onOpenRun={onOpenRunInMissionControl} />}
           </div>}
           {/* The result lives in the corner whether the column is open or

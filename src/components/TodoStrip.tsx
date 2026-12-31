@@ -211,11 +211,12 @@ const MARK_EXIT_MS = 140;
 // Opening is sequenced: the column slides over first, the card rises into the
 // space once it is mostly there, and the rows follow the card. These are the
 // island's head start over its own rows and the rows' over each other.
-const ISLAND_ENTER_DELAY_MS = 240;
+const ISLAND_ENTER_DELAY_MS = 90;
 const ROW_STAGGER_MS = 26;
-// The dock's header ends in collapse + hide; the island's in hide alone (its
-// header is the collapse target and is too narrow to spend a box on saying so).
-const ICON_COLUMN: Record<TodoStripVariant, number> = { dock: ICON * 2 + 2, island: ICON };
+// The dock's header ends in collapse + hide. The island spends no column on
+// either: its figures stand flush right like every other card's in the column,
+// and the control takes their place under the pointer (.klide-todo-rest).
+const ICON_COLUMN: Record<TodoStripVariant, number> = { dock: ICON * 2 + 2, island: 0 };
 
 /** Where the strip lives. `dock` floats over the foot of the conversation and
  *  leans on the composer; `island` sits at the top-right of the Focus canvas,
@@ -302,7 +303,7 @@ export function StepMark({ index, state }: { index: number; state: "todo" | "act
         placeItems: "center",
         boxSizing: "border-box",
         // opaque so the thread breaks cleanly at each node
-        background: state === "done" ? "var(--accent)" : "var(--bg-elevated)",
+        background: state === "done" ? "var(--accent)" : "var(--klide-todo-ground, var(--bg-elevated))",
         color: state === "done" ? "var(--bg-elevated)" : active ? "var(--fg-strong)" : "var(--fg-dim)",
       }}
     >
@@ -472,7 +473,7 @@ function TodoRow({
         onClick={onToggle}
         style={{
           display: "grid",
-          gridTemplateColumns: `${MARK}px minmax(0, 1fr) auto ${iconColumn}px`,
+          gridTemplateColumns: roomy ? `${MARK}px minmax(0, 1fr) auto` : `${MARK}px minmax(0, 1fr) auto ${iconColumn}px`,
           // The island's text wraps, so its cells pin to the first line: the
           // mark sits on that line and the thread meets it there.
           alignItems: roomy ? "start" : "center",
@@ -505,7 +506,11 @@ function TodoRow({
         {/* the row's own figures: a live count while active, the span once done,
             and a quiet "2nd try" when the step had to be reopened */}
         <span
+          className={roomy ? "klide-todo-rest" : undefined}
           style={{
+            gridColumn: 3,
+            gridRow: 1,
+            justifySelf: "end",
             fontFamily: "var(--font-mono)",
             fontSize: 11,
             color: "var(--fg-dim)",
@@ -521,7 +526,7 @@ function TodoRow({
           {active && <LiveSince since={history.attemptStartedAt} />}
           {item.done && history.doneIn !== undefined && history.doneIn >= 1000 && <span>{formatSpan(history.doneIn)}</span>}
         </span>
-        <span className="klide-todo-chev" aria-hidden style={{ width: ICON, height: ICON, marginTop: roomy ? 6 : 0, display: "grid", placeItems: "center", color: "var(--fg-dim)" }}>
+        <span className="klide-todo-chev" aria-hidden style={{ gridColumn: roomy ? 3 : 4, gridRow: 1, justifySelf: "end", width: ICON, height: ICON, marginTop: roomy ? 6 : 0, display: "grid", placeItems: "center", color: "var(--fg-dim)" }}>
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M6 9l6 6 6-6" />
           </svg>
@@ -530,7 +535,7 @@ function TodoRow({
 
       <div className="klide-todo-drawer" data-open={open ? "1" : "0"} aria-hidden={!open}>
         <div>
-          <div style={{ padding: `2px ${iconColumn + RIGHT_GAP}px 6px ${MARK + RIGHT_GAP}px`, display: "flex", flexDirection: "column", gap: 1 }}>
+          <div style={{ padding: `2px ${iconColumn && iconColumn + RIGHT_GAP}px 6px ${MARK + RIGHT_GAP}px`, display: "flex", flexDirection: "column", gap: 1 }}>
             {history.moments.map((moment, i) => (
               <MomentLine key={`${moment.kind}-${moment.at}-${i}`} moment={moment} index={i} planStart={planStart} />
             ))}
@@ -572,14 +577,6 @@ const islandWrap: CSSProperties = {
   position: "relative",
   width: "100%",
   pointerEvents: "none",
-};
-
-const islandCard: CSSProperties = {
-  background: "var(--composer-glass)",
-  border: "var(--hairline-composer)",
-  borderRadius: "var(--radius-xl)",
-  backdropFilter: "var(--composer-blur)",
-  WebkitBackdropFilter: "var(--composer-blur)",
 };
 
 const dockWrap: CSSProperties = {
@@ -635,7 +632,10 @@ export function TodoStrip({
   const [events, setEvents] = useState<TodoEvent[]>([]);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
-  const listInnerRef = useRef<HTMLDivElement | null>(null);
+  // State, not a ref: folding unmounts the list, and the one that comes back
+  // must be measured again. A ref kept the height of the element that had gone,
+  // so the plan reopened as an empty header until the next read of the file.
+  const [listInner, setListInner] = useState<HTMLDivElement | null>(null);
   const [contentHeight, setContentHeight] = useState(0);
   // One drawer at a time: the strip sits over the conversation, and two open
   // histories would push the answer further out of view than they are worth.
@@ -795,13 +795,12 @@ export function TodoStrip({
   // a drawer grows over 260ms after the click, and a height read once at the
   // click would clip its last lines under the list's edge.
   useLayoutEffect(() => {
-    const el = listInnerRef.current;
-    if (!el) return;
-    setContentHeight(el.scrollHeight);
-    const observer = new ResizeObserver(() => setContentHeight(el.scrollHeight));
-    observer.observe(el);
+    if (!listInner) return;
+    setContentHeight(listInner.scrollHeight);
+    const observer = new ResizeObserver(() => setContentHeight(listInner.scrollHeight));
+    observer.observe(listInner);
     return () => observer.disconnect();
-  }, [items, open, openRow]);
+  }, [listInner, items, open, openRow]);
   const listHeight = Math.min(contentHeight, openRow ? MAX_LIST_HEIGHT_OPEN[variant] : MAX_LIST_HEIGHT[variant]);
   const iconColumn = ICON_COLUMN[variant];
   const island = variant === "island";
@@ -826,17 +825,16 @@ export function TodoStrip({
   // reason to bring it back as a mark.
   if (folded && island && total > 0 && !dismissed) {
     return (
-      <div className="klide-todo-island-mark" style={{ ...islandWrap, width: "auto", alignSelf: "flex-end" }}>
+      <div className="klide-island-mark" style={{ ...islandWrap, width: "auto", alignSelf: "flex-end" }}>
         <button
           type="button"
-          className="klide-todo-reopen"
+          className="klide-result-mark"
           onClick={onUnfold}
           aria-label={`Open the side panel — plan, ${done} of ${total} steps done`}
           title="Open the side panel"
-          style={{ ...islandCard, pointerEvents: "auto" }}
         >
-          <PlanIcon size={15} />
           <CountLabel done={done} total={total} />
+          <PlanIcon size={15} />
         </button>
       </div>
     );
@@ -845,36 +843,35 @@ export function TodoStrip({
   if (!visible) {
     if (variant !== "island" || dismissed === false || total === 0) return null;
     return (
-      <div className="klide-todo-island-mark" data-leaving={leaving === "mark" ? "true" : undefined} style={{ ...islandWrap, width: "auto", alignSelf: "flex-end" }}>
+      <div className="klide-island-mark" data-leaving={leaving === "mark" ? "true" : undefined} style={{ ...islandWrap, width: "auto", alignSelf: "flex-end" }}>
         <button
           type="button"
-          className="klide-todo-reopen"
+          className="klide-result-mark"
           onClick={showPlan}
           aria-label={`Show the plan, ${done} of ${total} steps done`}
-          style={{ ...islandCard, pointerEvents: "auto" }}
         >
-          <PlanIcon size={15} />
           <CountLabel done={done} total={total} />
+          <PlanIcon size={15} />
         </button>
       </div>
     );
   }
 
   return (
-    <div ref={dockRef} className={island ? "klide-todo-island" : undefined} data-ping={ping ? "true" : undefined} data-leaving={island && leaving === "card" ? "true" : undefined} style={island ? islandWrap : dockWrap}>
+    <div ref={dockRef} className={island ? "klide-todo-island klide-island-card" : undefined} data-ping={ping ? "true" : undefined} data-leaving={island && leaving === "card" ? "true" : undefined} style={island ? islandWrap : dockWrap}>
       <section
-        className="klide-todo-strip"
+        className={island ? "klide-todo-strip klide-island-surface" : "klide-todo-strip"}
         aria-label="Agent todo progress"
         style={{
-          ...(island ? islandCard : glassCard),
+          ...(island ? undefined : glassCard),
           pointerEvents: "auto",
           position: "relative",
           width: island ? "100%" : "min(620px, calc(100% - 48px))",
-          padding: island ? "12px 16px 0" : "10px 16px 0",
+          padding: island ? "0 16px" : "10px 16px 0",
           display: "grid",
           gridTemplateRows: "auto auto minmax(0, 1fr)",
           overflow: "hidden",
-          borderRadius: island ? "var(--radius-xl)" : "var(--radius-xl) var(--radius-xl) 0 0",
+          borderRadius: island ? undefined : "var(--radius-xl) var(--radius-xl) 0 0",
           animation: island ? undefined : "klide-todo-open-in var(--motion-slow) var(--ease-soft)",
         }}
       >
@@ -894,10 +891,11 @@ export function TodoStrip({
           }}
           style={{
             display: "grid",
-            gridTemplateColumns: `${MARK}px minmax(0, 1fr) auto ${iconColumn}px`,
+            gridTemplateColumns: island ? `${MARK}px minmax(0, 1fr) auto auto` : `${MARK}px minmax(0, 1fr) auto ${iconColumn}px`,
             alignItems: "center",
             columnGap: RIGHT_GAP,
-            paddingBottom: island ? 11 : 9,
+            minHeight: island ? 44 : undefined,
+            paddingBottom: island ? 0 : 9,
             cursor: "default",
           }}
         >
@@ -914,7 +912,7 @@ export function TodoStrip({
           {island ? (
             // The conversation is right there, so the goal would say it twice;
             // the island names itself the way the Git island does.
-            <span style={{ color: "var(--fg-subtle)", fontSize: 13, minHeight: 18, display: "flex", alignItems: "center" }}>Plan</span>
+            <span className="klide-result-island-title">Plan</span>
           ) : (
             <GoalLine goal={goal} size={12.5} />
           )}
@@ -924,9 +922,10 @@ export function TodoStrip({
                 Completed
               </span>
             )}
-            <CountLabel done={done} total={total} />
+            {!island && <CountLabel done={done} total={total} />}
           </span>
-          <span style={{ display: "flex", alignItems: "center", gap: 2 }}>
+          <span className={island ? "klide-todo-end" : undefined} style={island ? undefined : { display: "flex", alignItems: "center", gap: 2 }}>
+            {island && <span className="klide-todo-rest"><CountLabel done={done} total={total} /></span>}
             {!island && (
               <span style={{ width: ICON, height: ICON, display: "grid", placeItems: "center", color: "var(--fg-dim)" }}>
                 <ChevronIcon open={open} />
@@ -967,7 +966,7 @@ export function TodoStrip({
         >
           {/* 3px of ring room on the left is paid for by the scroller's margin, so
               the marks still start where the header text does */}
-          <div ref={listInnerRef} style={{ padding: island ? "10px 0 12px 3px" : "8px 0 10px 3px" }}>
+          <div ref={setListInner} style={{ padding: island ? "10px 0 12px 3px" : "8px 0 10px 3px" }}>
             {visibleItems.map((item, idx) => (
               <TodoRow
                 key={item.id}

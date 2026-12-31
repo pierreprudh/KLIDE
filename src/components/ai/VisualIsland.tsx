@@ -39,19 +39,19 @@ export function VisualIsland({ visuals, sourceKey, folded, onUnfold }: Props) {
 
   if (folded) {
     return (
-      <div className="klide-result-entry" data-variant="island" data-folded="1">
+      <div className="klide-result-entry klide-island-mark" data-variant="island" data-folded="1">
         <button type="button" className="klide-result-mark" onClick={onUnfold}
           aria-label={`Open the side panel — ${spoken}`} title="Open the side panel">
-          {mark}
           {count && <span className="klide-result-meta">{count}</span>}
+          {mark}
         </button>
       </div>
     );
   }
 
   return (
-    <div className="klide-result-entry" data-variant="island" data-kind="visual" data-open={open ? "1" : undefined}>
-      <section className="klide-result-island" data-open={open ? "1" : undefined} aria-label={title}>
+    <div className="klide-result-entry klide-island-card" data-variant="island" data-kind="visual" data-open={open ? "1" : undefined}>
+      <section className="klide-result-island klide-island-surface" data-open={open ? "1" : undefined} aria-label={title}>
         <div className="klide-result-island-header" role="button" tabIndex={0}
           aria-expanded={open} aria-controls={id}
           aria-label={`${open ? "Collapse" : "Expand"} ${spoken}`}
@@ -152,7 +152,10 @@ function VisualThumb({ visual }: { visual: VisualBlockRef }) {
       const body = drawing.querySelector<HTMLElement>("[data-visual-content]");
       const box = drawing.getBoundingClientRect();
       const rects = Array.from(body?.children ?? []).map((child) => child.getBoundingClientRect());
-      const extent = drawnExtent(rects, box, applied.current || 1);
+      // The window eases in from 97%: its rects are that much smaller on
+      // screen while it does, and `clientWidth` is not.
+      const shown = card.offsetWidth ? card.getBoundingClientRect().width / card.offsetWidth : 1;
+      const extent = drawnExtent(rects, box, (applied.current || 1) * (shown || 1));
       if (extent.width <= 0 || extent.height <= 0) return;
       const inner = width - 2 * FRAME_PAD - 2; // the frame's own hairlines
       if (inner <= 0) return;

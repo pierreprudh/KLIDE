@@ -226,6 +226,7 @@ Klide/
 │   │       ├── MissionCard.tsx    Plan approval, worker routes, gates and recovery in the conversation
 │   │       ├── MissionTaskEditor.tsx Draft task details, acceptance criteria and dependencies
 │   │       ├── canvasColumn.ts    The Focus canvas' right-hand column as a rule — plan, result, question
+│   │       ├── islandColumn.css    The column's one card, mark and motion; useColumnFold.ts times the handoff
 │   │       ├── WorkingRow.tsx     The one 'still working' row under a streaming turn
 │   │       ├── PeerLink.tsx       Two conversations talking: this thread's mark, a hairline, the peer's
 │   │       ├── coordinationPeers.ts Who a conversation is talking to, and what to call them

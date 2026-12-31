@@ -11971,9 +11971,6 @@ button.klide-code-card-body:hover {
 .github-observer-identity { display:flex; align-items:center; gap:14px; }
 .github-observer-sidebar-slot { display:flex; flex-direction:column; gap:10px; flex-shrink:0; }
 .github-observer-sidebar-slot:empty { display:none; }
-.github-observer-sidebar { pointer-events:auto; margin:0; padding:14px; gap:16px; grid-template-columns:1fr; width:100%; }
-.github-observer-sidebar .github-observer-line { overflow-wrap:anywhere; }
-.github-observer-mark { pointer-events:auto; align-self:flex-end; display:grid; place-items:center; width:44px; height:44px; border:var(--hairline); border-radius:var(--radius-xl); background:var(--bg-elevated); cursor: default; }
 .github-observer-logo { width:38px; height:38px; flex-shrink:0; }
 .github-observer-pr { align-self:center; white-space:nowrap; font-size:15px; line-height:1.2; font-weight:600; letter-spacing:-.01em; color:var(--fg-strong); }
 .github-observer-content { position:relative; min-width:0; display:flex; align-items:center; justify-self:center; gap:10px; }
@@ -12018,24 +12015,29 @@ button.klide-code-card-body:hover {
   .github-observer-content { justify-self:start; }
   .github-observer-actions { flex-direction:column; }
 }
-.github-observer.github-observer-sidebar { grid-template-columns:1fr; padding:14px 16px 10px; gap:12px; }
-.github-observer-sidebar .github-observer-identity { gap:10px; }
-.github-observer-sidebar .github-observer-pr { font-size:14px; }
-.github-observer-sidebar .github-observer-line { gap:4px; font-size:12px; }
-.github-observer-sidebar .github-observer-actions { display:flex; flex-direction:row; justify-content:space-between; gap:8px; border-top:var(--hairline); padding-top:8px; }
-.github-observer-sidebar:has(.github-observer-stop) .github-observer-actions { margin-top:0; }
-.github-observer-sidebar .github-observer-content { justify-self:stretch; gap:10px; }
-.github-observer-sidebar .github-observer-content:has(.github-observer-stop) { margin-bottom:18px; }
+/* In the side panel: the column's own card (ai/islandColumn.css) — a 44px
+   header, a hairline, the check's row, and quiet actions at the foot. The
+   check stands in the logo's column, so the status lines up under "PR #n". */
+.github-observer.github-observer-sidebar { display:block; pointer-events:auto; width:100%; max-width:none; margin:0; padding:0; border:var(--hairline-composer); background:var(--composer-glass); }
+.github-observer-sidebar .github-observer-identity { gap:12px; min-height:44px; padding:0 16px; border-bottom:var(--hairline); }
+.github-observer-sidebar .github-observer-pr { font-size:13px; letter-spacing:0; }
+.github-observer-sidebar .github-observer-content { justify-self:stretch; gap:12px; min-height:30px; padding:6px 16px 0; }
+.github-observer-sidebar .github-observer-indicator { width:16px; height:16px; font-size:11px; }
+.github-observer-sidebar .github-observer-line { flex:1; flex-flow:row wrap; align-items:baseline; gap:2px 8px; line-height:18px; }
+.github-observer-sidebar .github-observer-state { margin-left:auto; }
+.github-observer-sidebar .github-observer-detail { font-size:11px; }
+.github-observer-sidebar .github-observer-actions { flex-direction:row; justify-content:flex-end; gap:16px; padding:2px 16px 10px; }
+.github-observer-sidebar .github-observer-action { font-size:11px; color:var(--fg-dim); }
+.github-observer-sidebar .github-observer-action:hover,
+.github-observer-sidebar .github-observer-action:focus-visible { color:var(--fg-strong); }
+.github-observer-sidebar .github-observer-stop { top:0; left:auto; right:0; margin:0; padding:0; line-height:18px; background:var(--composer-glass); }
 .github-observer-state > :first-child { margin-left:0; }
 /* Claude Code settings card (CliConfigCard): a setting's name brightens
    under the pointer; a changed one stays accent. */
 .cli-config-name { color: var(--fg-subtle); transition: color var(--motion-fast) ease-out; }
 .cli-config-row:hover .cli-config-name { color: var(--fg-strong); }
 .cli-config-name[data-changed] { color: var(--accent-strong); }
-/* Side panel: the check sits in the logo's 28px column so status text lines
-   up under "PR #n", and the hover arrow takes no width, so both actions reach
-   the divider's ends. */
-.github-observer-sidebar .github-observer-content > :first-child { margin-inline:5px; }
+/* The hover arrow takes no width, so the last action reaches the edge. */
 .github-observer-sidebar .github-observer-arrow { width:0; margin-left:4px; margin-right:-4px; }
 
 /* Mission task edits use the same quiet, compact control rhythm as the panel. */

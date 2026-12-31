@@ -11,62 +11,45 @@
  *     the way the Git island does and swells for a beat when a step is ticked
  */
 
-/* One ease for the whole sequence — the column's slide, the card's rise, the
-   rows, the mark: a quick start that settles long, and never overshoots. */
-.klide-todo-island,
-.klide-todo-island-mark {
-  --klide-todo-ease: cubic-bezier(0.32, 0.72, 0, 1);
-}
-
+/* The entrance, the exit and the surface are the column's (ai/islandColumn.css);
+   what is left here is the swell, which only a plan has. One symmetric duration
+   on a soft curve, so the swell in and the release out are the same gesture —
+   breathing, not a bounce. `scale` rather than `transform`: the entrance owns
+   transform while it plays. */
 .klide-todo-island {
-  transform-origin: right top;
-  /* Resting size for the swell below. */
+  /* What an open step's mark is filled with, so the thread stops at its ring:
+     the card's own colour, over the page it stands on. */
+  --klide-todo-ground: linear-gradient(var(--composer-glass), var(--composer-glass)), var(--bg-elevated);
   scale: 1;
-  /* The delay is the sequence: the column has slid most of the way before the
-     card begins to rise into the space (AiPanel moves the column over 420ms). */
-  animation: klide-todo-island-in 380ms var(--klide-todo-ease) 240ms backwards;
-  /* One symmetric duration on a soft curve, so the swell in and the release
-     out are the same gesture — breathing, not a bounce. `scale` rather than
-     `transform`: the entrance owns transform while it plays. */
   transition: scale 380ms var(--ease-soft);
 }
 .klide-todo-island[data-ping="true"] {
   scale: 1.028;
 }
-/* On its way out: the card draws back into the corner it came from and the
-   mark grows out of the same corner a beat later (see the mark's delay). Both
-   share one curve with the entrance and the column's slide. */
-.klide-todo-island[data-leaving="true"] {
-  opacity: 0;
-  transform: translateY(-4px) scale(0.96);
-  transition:
-    opacity 180ms var(--klide-todo-ease),
-    transform 220ms var(--klide-todo-ease);
-  pointer-events: none;
+/* The figures at a row's end give their place to its control: the count to the
+   × that hides the plan, a step's time to its chevron. Two things, one slot, so
+   every figure in the column ends on the same edge. */
+.klide-todo-end { display: grid; align-items: center; justify-items: end; }
+.klide-todo-end > * { grid-area: 1 / 1; }
+.klide-todo-end > button { margin-right: -3px; opacity: 0; }
+.klide-todo-end > button,
+.klide-todo-rest { transition: opacity var(--motion-med) var(--ease-out), color var(--motion-fast) var(--ease-out); }
+.klide-todo-end > button:hover { color: var(--fg-strong) !important; }
+.klide-todo-strip > [role="button"]:hover .klide-todo-end > button,
+.klide-todo-strip > [role="button"]:focus-visible .klide-todo-end > button,
+.klide-todo-end > button:focus-visible { opacity: 1; }
+.klide-todo-strip > [role="button"]:hover .klide-todo-rest,
+.klide-todo-strip > [role="button"]:focus-visible .klide-todo-rest,
+.klide-todo-rest:has(+ button:focus-visible),
+.klide-todo-row-head:hover .klide-todo-rest,
+.klide-todo-row-head:focus-visible .klide-todo-rest,
+.klide-todo-row[data-open="1"] .klide-todo-rest { opacity: 0; }
+@media (hover: none) {
+  .klide-todo-end { grid-auto-flow: column; column-gap: 8px; }
+  .klide-todo-end > * { grid-area: auto; }
+  .klide-todo-end > button { opacity: 1; }
 }
 
-.klide-todo-island-mark {
-  transform-origin: right top;
-  animation: klide-todo-mark-in 300ms var(--klide-todo-ease) 80ms backwards;
-  transition:
-    opacity 120ms var(--klide-todo-ease),
-    transform 140ms var(--klide-todo-ease);
-}
-.klide-todo-island-mark[data-leaving="true"] {
-  opacity: 0;
-  transform: scale(0.9);
-  pointer-events: none;
-}
-@keyframes klide-todo-mark-in {
-  from {
-    opacity: 0;
-    transform: scale(0.88);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
 /* The plan's validation: once every step has closed, the header check pops
    in (the mark's own spring, see tokens.css) and this label rises beside the
    count. A word in the accent, and nothing around it — the tinted box read as
@@ -90,42 +73,6 @@
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-/* The island folded to its mark: icon + count, same glass, one hairline. */
-.klide-todo-reopen {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 30px;
-  padding: 0 10px 0 9px;
-  border-radius: var(--radius-lg);
-  color: var(--fg-subtle);
-  cursor: default;
-  font: inherit;
-  transition:
-    border-color var(--motion-fast) var(--ease-out),
-    color var(--motion-fast) var(--ease-out);
-}
-.klide-todo-reopen:hover {
-  border-color: var(--border-strong) !important;
-  color: var(--fg-strong);
-}
-.klide-todo-reopen:focus-visible {
-  outline: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
-  outline-offset: 2px;
-}
-
-@keyframes klide-todo-island-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
   }
 }
 
@@ -266,7 +213,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .klide-todo-island,
-  .klide-todo-island-mark,
+  .klide-todo-end > button,
+  .klide-todo-rest,
   .klide-todo-completed {
     animation: none;
     transition: none;

@@ -12,12 +12,12 @@
    the same 15px corners, and the evidence opens *inside* it — under the plan
    it came from, where the reader is already looking. The column only carries
    geometry, so the card takes its own clicks back. */
-.klide-result-island { pointer-events: auto; display: flex; flex-direction: column; overflow: hidden; padding: 0; border: var(--hairline-composer); border-radius: var(--radius-xl); background: var(--composer-glass); backdrop-filter: var(--composer-blur); -webkit-backdrop-filter: var(--composer-blur); color: var(--fg-strong); font-size: 12px; line-height: 1.5; }
+.klide-result-island { pointer-events: auto; display: flex; flex-direction: column; overflow: hidden; padding: 0; color: var(--fg-strong); font-size: 12px; line-height: 1.5; }
 /* The Git island's header, to the pixel: 35px, a 12px title at 550, the count
    in small mono on the right, and a hairline under it that is always there. */
 /* The Git Review recap line: 44px, the count in 13px at 600, the diffstat at
    the far end. */
-.klide-result-island-header { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 14px 0 16px; border-bottom: var(--hairline); color: var(--fg-strong); }
+.klide-result-island-header { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-bottom: var(--hairline); color: var(--fg-strong); }
 /* Attention rides the mark's colour rather than a dot beside it. */
 .klide-result-island-header[data-attention="1"] .klide-result-island-title { color: var(--warning); }
 /* A closed column is icons only, so the entry becomes the same pill the plan
@@ -25,7 +25,7 @@
    hairline. Open, every entry in the column is a full-width window instead —
    that switch is the column's state, not the card's. */
 .klide-result-entry[data-variant="island"][data-folded="1"] { display: flex; justify-content: flex-end; }
-.klide-result-mark { appearance: none; pointer-events: auto; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px 0 9px; border-radius: var(--radius-lg); border: var(--hairline-composer); background: var(--composer-glass); backdrop-filter: var(--composer-blur); -webkit-backdrop-filter: var(--composer-blur); color: var(--fg-subtle); font: inherit; font-size: 11px; cursor: default; transition: color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out); }
+.klide-result-mark { appearance: none; pointer-events: auto; display: inline-flex; align-self: flex-end; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; min-width: 36px; height: 30px; padding: 0 9px; border-radius: var(--radius-lg); border: var(--hairline-composer); background: var(--composer-glass); backdrop-filter: var(--composer-blur); -webkit-backdrop-filter: var(--composer-blur); color: var(--fg-subtle); font: inherit; font-size: 11px; cursor: default; transition: color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out); }
 .klide-result-mark:hover { color: var(--fg-strong); border-color: var(--border-strong); }
 .klide-result-mark:focus-visible { outline: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
 .klide-result-mark .klide-result-meta { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
@@ -322,8 +322,8 @@
 .klide-result-island .klide-result-file[data-open="1"] .klide-result-file-go,
 .klide-result-island .klide-result-commands .klide-result-fold-summary:hover .klide-result-fold-chevron,
 .klide-result-island .klide-result-commands[data-open="1"] .klide-result-fold-chevron { width: 13px; margin-left: 0; opacity: 1; }
-.klide-result-island .klide-result-body { padding: 5px 10px 6px 12px; }
-.klide-result-island .klide-result-footer { padding: 2px 10px 8px; }
+.klide-result-island .klide-result-body { padding: 6px 12px; }
+.klide-result-island .klide-result-footer { padding: 2px 12px 10px; }
 .klide-result-island .klide-result-footer button { padding: 2px 4px; font-size: 11px; line-height: 1; color: var(--fg-dim); }
 @media (prefers-reduced-motion: reduce) {
   .klide-result-island .klide-result-file-go, .klide-result-island .klide-result-commands .klide-result-fold-chevron { transition: none; }

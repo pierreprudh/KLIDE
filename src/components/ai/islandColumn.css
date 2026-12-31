@@ -1,0 +1,65 @@
+/* The Focus canvas' right-hand column: one surface, one header, one motion for
+   every card in it (plan, Mission, GitHub, result, drawings) and for the marks
+   they fold to. A card brings its content; what makes it a card is here. */
+
+/* The column scrolls, so it clips: the padding is room for the cards' shadow. */
+.klide-island-column {
+  box-sizing: content-box;
+  padding: 0 12px 20px;
+}
+
+.klide-island-surface {
+  border: var(--hairline-composer);
+  border-radius: var(--radius-xl);
+  background: var(--composer-glass);
+  backdrop-filter: var(--composer-blur);
+  -webkit-backdrop-filter: var(--composer-blur);
+  /* The message box's own lift, a step quieter: same material, same light. */
+  box-shadow:
+    0 1px 2px rgba(28, 28, 28, 0.04),
+    0 6px 16px -8px rgba(28, 28, 28, 0.08);
+}
+
+/* Motion. The conversation slides aside over 420ms; the cards rise out of the
+   corner once it is most of the way there, one after another down the column.
+   Closing is the same gesture backwards: the cards draw back into the corner
+   together, and only then do their marks grow out of it (useColumnFold.ts
+   holds the swap until the exit has played). */
+.klide-island-column > :nth-child(3) { --slot: 1; }
+.klide-island-column > :nth-child(4) { --slot: 2; }
+.klide-island-column > :nth-child(5) { --slot: 3; }
+.klide-island-column > :nth-child(6) { --slot: 4; }
+
+.klide-island-card,
+.klide-island-mark { transform-origin: right top; }
+
+.klide-island-card {
+  animation: klide-island-card-in 380ms var(--ease-soft) calc(90ms + var(--slot, 0) * 40ms) backwards;
+}
+.klide-island-mark {
+  animation: klide-island-mark-in 260ms var(--ease-soft) calc(var(--slot, 0) * 30ms) backwards;
+}
+.klide-island-column[data-folding="cards"] .klide-island-card,
+.klide-island-card[data-leaving="true"] {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.97);
+  transition: opacity 150ms var(--ease-out), transform 200ms var(--ease-soft);
+  pointer-events: none;
+}
+.klide-island-column[data-folding="marks"] .klide-island-mark,
+.klide-island-mark[data-leaving="true"] {
+  opacity: 0;
+  transform: scale(0.9);
+  transition: opacity 90ms var(--ease-out), transform 90ms var(--ease-soft);
+  pointer-events: none;
+}
+@keyframes klide-island-card-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.97); }
+}
+@keyframes klide-island-mark-in {
+  from { opacity: 0; transform: scale(0.88); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .klide-island-card, .klide-island-mark { animation: none; transition: none !important; }
+}
