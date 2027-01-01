@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { SidebarIcon } from "../../icons";
-import { PreviewMark } from "../design/PreviewHost";
+import { PreviewMark, PullRequestMark } from "../design/PreviewHost";
 
 type Props = {
   /** Classic style: how much of the canvas the app preview covers. */
@@ -10,15 +10,19 @@ type Props = {
   open: boolean;
   onToggle: () => void;
   preview?: { shown: boolean; onOpen: () => void };
+  /** The open pull request this conversation worked on, if it has one. */
+  pullRequest?: { number: number | null; onOpen: () => void };
 };
 
 /** The side panel's one button, in the conversation's corner: the panel folds
- *  into it and drops out of it. The app preview's own button stands beside it. */
-export function SidePanelTools({ covered, holds, open, onToggle, preview }: Props) {
+ *  into it and drops out of it. The app preview's button and the pull request's
+ *  stand beside it. */
+export function SidePanelTools({ covered, holds, open, onToggle, preview, pullRequest }: Props) {
   const list = holds.length > 1 ? `${holds.slice(0, -1).join(", ")} and ${holds[holds.length - 1]}` : holds[0];
   return (
     // A press keeps the caret in the message box.
     <div className="klide-side-tools" style={covered ? { marginRight: covered } : undefined} onMouseDown={e => e.preventDefault()}>
+      {pullRequest && <PullRequestMark {...pullRequest} />}
       {preview && <PreviewMark shown={preview.shown} onOpen={preview.onOpen} />}
       {holds.length > 0 && (
         <button type="button" className="klide-ws-icon" data-side-panel-toggle aria-expanded={open}

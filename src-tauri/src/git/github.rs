@@ -60,6 +60,43 @@ pub(crate) struct PrCommit {
 pub(crate) struct PrCheck {
     name: String,
     state: String,
+    /// The check's own page; empty when GitHub gave none.
+    url: String,
+}
+
+/// A submitted review: its verdict and what it says.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PrReview {
+    author: String,
+    /// `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED` or `DISMISSED`.
+    state: String,
+    body: String,
+    created_at_ms: i64,
+}
+
+/// Review comments on one place in the diff.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PrThread {
+    path: String,
+    /// None once the lines it was about are gone.
+    line: Option<u32>,
+    resolved: bool,
+    comments: Vec<PrComment>,
+}
+
+/// What `gh pr view` leaves out: comments on lines, and what this account may
+/// do with the pull request.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PrExtras {
+    threads: Vec<PrThread>,
+    can_merge: bool,
+    /// Its author or a maintainer: may edit it and take it out of draft.
+    can_update: bool,
+    /// How this repository merges for this account: `merge`, `squash`, `rebase`.
+    merge_method: String,
 }
 
 #[derive(serde::Serialize)]
@@ -91,6 +128,13 @@ pub(crate) struct PullRequestDetails {
     requested_reviewers: Option<Vec<String>>,
     /// Authors of submitted reviews, independent of pending requests.
     reviewed_by: Vec<String>,
+    /// Submitted reviews, oldest first.
+    reviews: Vec<PrReview>,
+    /// GitHub's own word on merging: `CLEAN`, `BLOCKED`, `BEHIND`, `DIRTY`…
+    merge_state: String,
+    /// The commit all of this describes. A merge names it, so what gets merged
+    /// is what was on screen.
+    head_sha: String,
     /// None means unavailable; an empty list means GitHub reported no checks.
     checks: Option<Vec<PrCheck>>,
     created_at_ms: i64,
@@ -644,8 +688,65 @@ fn parse_pr_checks(value: Option<&serde_json::Value>) -> Option<Vec<PrCheck>> {
             PrCheck {
                 name: if legacy { field("context") } else { field("name") }.to_string(),
                 state: if state.is_empty() { "UNKNOWN" } else { state }.to_string(),
+                url: if legacy { field("targetUrl") } else { field("detailsUrl") }.to_string(),
             }
         }).collect()
+    })
+}
+
+fn login_of(value: &serde_json::Value) -> String {
+    value.get("author").and_then(|a| a.get("login")).and_then(|a| a.as_str())
+        .filter(|login| !login.is_empty()).unwrap_or("unknown").to_string()
+}
+
+/// Submitted reviews. One with neither a verdict nor words only wraps comments
+/// on lines, and those are read on their own (`parse_pr_extras`).
+fn parse_pr_reviews(value: Option<&serde_json::Value>) -> Vec<PrReview> {
+    let text = |review: &serde_json::Value, key: &str| review.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    value.and_then(|v| v.as_array()).into_iter().flatten()
+        .map(|review| PrReview {
+            author: login_of(review),
+            state: text(review, "state"),
+            body: text(review, "body"),
+            created_at_ms: ms_from_rfc3339(review.get("submittedAt")),
+        })
+        .filter(|review| match review.state.as_str() {
+            "APPROVED" | "CHANGES_REQUESTED" | "DISMISSED" => true,
+            "COMMENTED" => !review.body.trim().is_empty(),
+            _ => false,
+        })
+        .collect()
+}
+
+fn parse_pr_extras(json: &str) -> Result<PrExtras, String> {
+    let reply: serde_json::Value = serde_json::from_str(json)
+        .map_err(|e| format!("Could not read the review comments: {e}"))?;
+    let repository = reply.pointer("/data/repository").ok_or("Could not read the review comments")?;
+    let text = |key: &str| repository.get(key).and_then(|v| v.as_str()).unwrap_or("");
+    let nodes = repository.pointer("/pullRequest/reviewThreads/nodes")
+        .and_then(|v| v.as_array())
+        .ok_or("Could not read the review comments")?;
+    let threads = nodes.iter().map(|thread| PrThread {
+        path: thread.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        line: thread.get("line").and_then(|v| v.as_u64()).map(|n| n as u32),
+        resolved: thread.get("isResolved").and_then(|v| v.as_bool()).unwrap_or(false),
+        comments: thread.pointer("/comments/nodes").and_then(|v| v.as_array()).into_iter().flatten()
+            .map(|comment| PrComment {
+                author: login_of(comment),
+                body: comment.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                created_at_ms: ms_from_rfc3339(comment.get("createdAt")),
+            })
+            .collect(),
+    }).filter(|thread| !thread.comments.is_empty()).collect();
+    Ok(PrExtras {
+        threads,
+        can_merge: matches!(text("viewerPermission"), "ADMIN" | "MAINTAIN" | "WRITE"),
+        can_update: repository.pointer("/pullRequest/viewerCanUpdate").and_then(|v| v.as_bool()).unwrap_or(false),
+        merge_method: match text("viewerDefaultMergeMethod") {
+            "SQUASH" => "squash",
+            "REBASE" => "rebase",
+            _ => "merge",
+        }.to_string(),
     })
 }
 
@@ -765,6 +866,9 @@ fn parse_pr_view(json: &str, number: u32) -> Result<PullRequestDetails, String> 
             logins
         }).unwrap_or_default(),
         checks: parse_pr_checks(obj.get("statusCheckRollup")),
+        reviews: parse_pr_reviews(obj.get("reviews")),
+        merge_state: str_field(obj, "mergeStateStatus", "UNKNOWN"),
+        head_sha: str_field(obj, "headRefOid", ""),
         created_at_ms: ms_from_rfc3339(obj.get("createdAt")),
         updated_at_ms: ms_from_rfc3339(obj.get("updatedAt")),
     })
@@ -975,23 +1079,76 @@ pub(crate) async fn git_pr_list(workspace_root: String) -> Result<Vec<PullReques
     .await
 }
 
+/// Run `gh pr <verb> <number>`, in `repo` when the pull request is named by its
+/// link, else in the workspace's own repository.
+fn gh_pr(workspace_root: &str, repo: Option<&str>, verb: &str, number: u32, rest: &[&str]) -> Result<String, String> {
+    let number = number.to_string();
+    let mut args = vec!["pr", verb, number.as_str()];
+    if let Some(repo) = repo {
+        if !plain_repo(repo) {
+            return Err("Not a repository name".into());
+        }
+        args.extend(["--repo", repo]);
+    }
+    args.extend(rest);
+    gh_output(if repo.is_some() { folder_or_none(workspace_root) } else { workspace_root }, &args)
+}
+
+/// A repository given by name needs no folder, so one that is gone (a removed
+/// worktree, a project that lives on another machine) is no reason to fail.
+fn folder_or_none(workspace_root: &str) -> &str {
+    if std::path::Path::new(workspace_root).is_dir() { workspace_root } else { "" }
+}
+
 #[tauri::command]
 pub(crate) async fn git_pr_view(
     workspace_root: String,
     number: u32,
+    repo: Option<String>,
 ) -> Result<PullRequestDetails, String> {
     blocking(move || {
-        let json = gh_output(
-            &workspace_root,
-            &[
-                "pr",
-                "view",
-                &number.to_string(),
-                "--json",
-                "number,title,body,state,isDraft,author,headRefName,baseRefName,url,additions,deletions,changedFiles,comments,commits,mergeable,reviewDecision,reviewRequests,latestReviews,statusCheckRollup,createdAt,updatedAt",
-            ],
-        )?;
+        let json = gh_pr(&workspace_root, repo.as_deref(), "view", number, &[
+            "--json",
+            "number,title,body,state,isDraft,author,headRefName,headRefOid,baseRefName,url,additions,deletions,changedFiles,comments,commits,mergeable,mergeStateStatus,reviewDecision,reviewRequests,latestReviews,reviews,statusCheckRollup,createdAt,updatedAt",
+        ])?;
         parse_pr_view(&json, number)
+    })
+    .await
+}
+
+/// The pull request's whole change, as one patch.
+#[tauri::command]
+pub(crate) async fn git_pr_diff(workspace_root: String, number: u32, repo: String) -> Result<String, String> {
+    blocking(move || gh_pr(&workspace_root, Some(&repo), "diff", number, &["--color", "never"])).await
+}
+
+/// Comments on lines of the diff, and what this account may do.
+#[tauri::command]
+pub(crate) async fn git_pr_extras(workspace_root: String, number: u32, repo: String) -> Result<PrExtras, String> {
+    blocking(move || {
+        let (owner, name) = repo.split_once('/').filter(|_| plain_repo(&repo)).ok_or("Not a repository name")?;
+        let query = format!(
+            "query={{repository(owner:\"{owner}\",name:\"{name}\"){{viewerPermission viewerDefaultMergeMethod pullRequest(number:{number}){{viewerCanUpdate reviewThreads(first:100){{nodes{{path line isResolved comments(first:50){{nodes{{body createdAt author{{login}}}}}}}}}}}}}}}}"
+        );
+        parse_pr_extras(&gh_output(folder_or_none(&workspace_root), &["api", "graphql", "-f", &query])?)
+    })
+    .await
+}
+
+/// Take a draft out of draft.
+#[tauri::command]
+pub(crate) async fn git_pr_ready(workspace_root: String, number: u32, repo: String) -> Result<(), String> {
+    blocking(move || gh_pr(&workspace_root, Some(&repo), "ready", number, &[]).map(|_| ())).await
+}
+
+/// Comment on the pull request, as the signed-in account.
+#[tauri::command]
+pub(crate) async fn git_pr_comment(workspace_root: String, number: u32, repo: String, body: String) -> Result<(), String> {
+    blocking(move || {
+        if body.trim().is_empty() {
+            return Err("The comment is empty".into());
+        }
+        gh_pr(&workspace_root, Some(&repo), "comment", number, &["--body", &body]).map(|_| ())
     })
     .await
 }
@@ -1010,6 +1167,8 @@ pub(crate) async fn git_pr_merge(
     workspace_root: String,
     number: u32,
     method: Option<String>,
+    repo: Option<String>,
+    head: Option<String>,
 ) -> Result<String, String> {
     blocking(move || {
         let method = method.unwrap_or_else(|| "merge".to_string());
@@ -1019,10 +1178,19 @@ pub(crate) async fn git_pr_merge(
             "rebase" => "--rebase",
             other => return Err(format!("Unknown merge method: {other}")),
         };
-        let out = gh_output(
-            &workspace_root,
-            &["pr", "merge", &number.to_string(), flag, "--delete-branch"],
-        )?;
+        let mut rest = vec![flag, "--delete-branch"];
+        // Only the commit that was on screen: a push in between refuses the merge.
+        if let Some(head) = head.as_deref().filter(|head| !head.is_empty()) {
+            rest.extend(["--match-head-commit", head]);
+        }
+        let out = gh_pr(&workspace_root, repo.as_deref(), "merge", number, &rest)?;
+        // Another repository's merge changes nothing in this folder.
+        if let Some(repo) = &repo {
+            let here = gh_output(&workspace_root, &["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
+            if !here.is_ok_and(|here| here.trim().eq_ignore_ascii_case(repo)) {
+                return Ok(out.trim().to_string());
+            }
+        }
         // The merge happened on GitHub; the local repo has not heard. Fetch so
         // the merge commit exists here (the history graph reads every ref, so
         // it draws in on origin/<base> at once), and if the base branch is the
@@ -1311,6 +1479,55 @@ git.example.com:
         assert_eq!(d.commits[0].author, "pierre");
         assert!(d.commits[0].created_at_ms > 0);
         assert!(d.created_at_ms < d.updated_at_ms);
+    }
+
+    #[test]
+    fn pr_view_reads_reviews_with_something_to_say_and_the_merge_state() {
+        let d = parse_pr_view(r#"{"number":12,"mergeStateStatus":"BLOCKED","headRefOid":"abc123",
+            "statusCheckRollup":[{"__typename":"CheckRun","name":"Tests","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/1/job/2"}],
+            "reviews":[
+                {"author":{"login":"alice"},"state":"CHANGES_REQUESTED","body":"Handle the empty case.","submittedAt":"2026-07-02T09:00:00Z"},
+                {"author":{"login":"bob"},"state":"COMMENTED","body":" "},
+                {"author":null,"state":"APPROVED","body":""},
+                {"author":{"login":"carol"},"state":"PENDING","body":"not sent"}
+            ]}"#, 12).unwrap();
+        assert_eq!(d.merge_state, "BLOCKED");
+        assert_eq!(d.head_sha, "abc123");
+        assert_eq!(d.checks.unwrap()[0].url, "https://github.com/o/r/actions/runs/1/job/2");
+        let seen: Vec<_> = d.reviews.iter().map(|r| (r.author.as_str(), r.state.as_str())).collect();
+        assert_eq!(seen, [("alice", "CHANGES_REQUESTED"), ("unknown", "APPROVED")]);
+        assert!(d.reviews[0].created_at_ms > 0);
+    }
+
+    #[test]
+    fn pr_extras_read_line_comments_and_what_the_account_may_do() {
+        let extras = parse_pr_extras(r#"{"data":{"repository":{"viewerPermission":"WRITE","viewerDefaultMergeMethod":"SQUASH","pullRequest":{"viewerCanUpdate":true,"reviewThreads":{"nodes":[
+            {"path":"src/a.ts","line":42,"isResolved":false,"comments":{"nodes":[
+                {"author":{"login":"alice"},"body":"Why?","createdAt":"2026-07-02T09:00:00Z"},
+                {"author":null,"body":"Because.","createdAt":"2026-07-02T10:00:00Z"}]}},
+            {"path":"src/b.ts","line":null,"isResolved":true,"comments":{"nodes":[{"author":{"login":"bob"},"body":"Done"}]}},
+            {"path":"src/c.ts","comments":{"nodes":[]}}
+        ]}}}}}"#).unwrap();
+        assert!(extras.can_merge && extras.can_update);
+        assert_eq!(extras.merge_method, "squash");
+        let threads = extras.threads;
+        assert_eq!(threads.len(), 2);
+        assert_eq!((threads[0].path.as_str(), threads[0].line, threads[0].resolved), ("src/a.ts", Some(42), false));
+        assert_eq!(threads[0].comments[1].author, "unknown");
+        assert_eq!((threads[1].line, threads[1].resolved), (None, true));
+        // Someone else's repository: a contributor updates their own, and does not merge.
+        let theirs = parse_pr_extras(r#"{"data":{"repository":{"viewerPermission":"READ","pullRequest":{"viewerCanUpdate":true,"reviewThreads":{"nodes":[]}}}}}"#).unwrap();
+        assert!(!theirs.can_merge && theirs.can_update);
+        assert_eq!(theirs.merge_method, "merge");
+        // An error is an error, not a pull request without comments.
+        assert!(parse_pr_extras(r#"{"data":{"repository":null}}"#).is_err());
+    }
+
+    #[test]
+    fn a_pull_request_command_refuses_an_unusual_repository() {
+        for repo in ["o/r --admin", "../x", "o", "o/r/x", "-R/o r"] {
+            assert_eq!(gh_pr("", Some(repo), "view", 1, &[]).unwrap_err(), "Not a repository name", "{repo}");
+        }
     }
 
     #[test]

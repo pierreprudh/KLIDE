@@ -4,7 +4,8 @@
 .conversation-search-action:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg-strong); }
 .conversation-search-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .conversation-search-action:disabled { color: var(--fg-dim); background: transparent; cursor: default; }
-.conversation-search-input { flex: 1; width: 80px; min-width: 0; padding: 0; background: transparent; color: var(--fg-strong); font: inherit; font-size: var(--fs-base); line-height: 18px; }
+/* In a narrow chat the buttons go under the words instead of over them. */
+.conversation-search-input { flex: 1 1 80px; width: 80px; min-width: 80px; padding: 0; background: transparent; color: var(--fg-strong); font: inherit; font-size: var(--fs-base); line-height: 18px; }
 .conversation-search-bar .conversation-search-input,
 .conversation-search-bar .conversation-search-input:focus,
 .conversation-search-bar .conversation-search-input:focus-visible { appearance: none; -webkit-appearance: none; border: 0; outline: none; box-shadow: none; border-radius: 0; }

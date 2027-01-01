@@ -14,7 +14,7 @@ const PROSE_MIN = 560;
 /** The column's margins, left and right of it (18px each). */
 const COLUMN_MARGINS = 36;
 
-/** The column's own buttons (its toggle, and the app preview's) stand in the
+/** The column's own buttons (its toggle, the app preview's, a pull request's) stand in the
  *  canvas' corner; the text starts below them where it would reach them. */
 const CONTROL = 30;
 const CONTROL_ROOM = 12 + 16;

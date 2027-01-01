@@ -2,13 +2,15 @@
 // AI panel, and an iframe that leaves the page loses its state; so the panes
 // live up here, and the conversation on screen only binds to its own: it says
 // how much room there is, who answers, and where a review goes. A project that
-// runs more than its app gets a tab for each server, every one its own pane.
+// runs more than its app gets a tab for each server, every one its own pane, and
+// a pull request opened from the conversation has its tab in the same row.
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
-import { DesignMode } from "../lazySurfaces";
-import { CloseIcon, PreviewIcon } from "../../icons";
+import { DesignMode, PrPane } from "../lazySurfaces";
+import { CloseIcon, PreviewIcon, PullRequestIcon } from "../../icons";
+import type { PullRequestRef } from "../../pullRequest";
 import { useCloseButton, useShapeSlide } from "../workspace/tabMotion";
 import { glidePreview } from "./previewGlide";
-import { ask, closeTab, ONE_TAB, portOf, tabLabel, withApp, withIcon, withPage, withServers, type PreviewRequest, type PreviewTabs } from "./previewTabs";
+import { ask, askPullRequest, closeTab, ONE_TAB, portOf, showsApp, showsPullRequest, tabAddress, tabLabel, withApp, withIcon, withPage, withServers, withTitle, type PreviewRequest, type PreviewTabs } from "./previewTabs";
 
 type Pane = ComponentProps<typeof DesignMode>;
 type Binding = Pick<Pane, "availableWidth" | "onWidth" | "onSend" | "agent">;
@@ -59,6 +61,11 @@ export function PreviewHost({ children }: { children: ReactNode }) {
       </>;
       return pages.tabs.map(tab => {
         const front = tab.id === pages.active;
+        if (tab.pr) return <PrPane key={`${key}#${tab.pr.repo}#${tab.pr.number}`} workspaceRoot={session.workspaceRoot} right={session.right} expanded={session.expanded} pr={tab.pr} agent={binding?.agent}
+          open={open && front} behind={open && !front} swap={swap} tabs={row}
+          availableWidth={binding?.availableWidth} onWidth={front ? binding?.onWidth : undefined} onSend={binding?.onSend ?? noop}
+          onTitle={title => turn(p => withTitle(p, tab.id, title))}
+          onExpanded={expanded => { glidePreview("width"); patch({ expanded }); }} />;
         return <DesignMode key={`${key}#${tab.id}`} {...session} sessionKey={tab.pinned ? `${key}#${portOf(tab.pinned)}` : key} conversation={key} agent={binding?.agent}
           open={open && front} behind={open && !front} swap={swap} pinned={tab.pinned} requestPreview={tab.request} tabs={row}
           availableWidth={binding?.availableWidth} onWidth={front ? binding?.onWidth : undefined} onSend={binding?.onSend ?? noop}
@@ -102,10 +109,10 @@ function Tabs({ pages, turn, onClose }: { pages: PreviewTabs; turn: (next: (page
           return <div key={tab.id} className="klide-ws-tab" role="presentation" data-current={on || undefined}
             onPointerEnter={e => closeButton.wait(e.currentTarget)} onPointerLeave={e => closeButton.hide(e.currentTarget)}
             onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(); } }}>
-            <button type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} title={tab.url ?? tab.pinned}
+            <button type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} title={tabAddress(tab)}
               className={on ? "klide-ws-run klide-ws-current" : "klide-ws-run"} onClick={() => go(tab.id)}
               onKeyDown={e => { if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); close(); } }}>
-              <span className="klide-ws-run-mark" aria-hidden>{tab.icon ? <img src={tab.icon} alt="" width={15} height={15} /> : <PreviewIcon size={15} />}</span>
+              <span className="klide-ws-run-mark" aria-hidden>{tab.icon ? <img src={tab.icon} alt="" width={15} height={15} /> : tab.pr ? <PullRequestIcon size={15} /> : <PreviewIcon size={15} />}</span>
               <span className="klide-ws-run-title">{label}</span>
               {on && <span className="klide-ws-shape" aria-hidden />}
             </button>
@@ -120,35 +127,57 @@ function Tabs({ pages, turn, onClose }: { pages: PreviewTabs; turn: (next: (page
 export function useConversationPreview(root: string | null | undefined, conversation: string, remote: boolean) {
   const [sessions, update] = useContext(Sessions) ?? [];
   const key = JSON.stringify([root, conversation]);
-  const session = remote ? undefined : sessions?.find(s => s.key === key);
-  function show(preview: boolean, right: number, request?: PreviewRequest) {
-    if (!root || remote) return;
+  // The app runs on this Mac; a pull request is on GitHub, wherever the work is.
+  const found = sessions?.find(s => s.key === key);
+  const session = remote && found && showsApp(found.pages) ? undefined : found;
+  function reveal(right: number, next: (pages?: PreviewTabs) => PreviewTabs, preview?: boolean) {
     update?.(all => {
       const before = all.find(s => s.key === key);
-      // Opened by hand, it is no longer an agent asking.
-      const pages = before ? request ? before.pages : withApp(before.pages) : ONE_TAB;
-      const quiet = { ...pages, tabs: pages.tabs.map(({ request: _, ...tab }) => tab) };
       return [...all.filter(s => s.key !== key).map(s => s.binding && s.open ? { ...s, ...CLOSED } : s), {
-        ...before, key, workspaceRoot: root, open: true, preview, right, pages: request ? ask(pages, request) : quiet,
+        ...before, key, workspaceRoot: root ?? "", open: true, preview: preview ?? before?.preview ?? true, right, pages: next(before?.pages),
       }];
     });
   }
+  function show(preview: boolean, right: number, request?: PreviewRequest) {
+    if (!root || remote) return;
+    reveal(right, before => {
+      if (request) return ask(before ?? ONE_TAB, request);
+      // Opened by hand, it is no longer an agent asking.
+      const pages = before ? withApp(before) : ONE_TAB;
+      return { ...pages, tabs: pages.tabs.map(({ request: _, ...tab }) => tab) };
+    }, preview);
+  }
+  const showPullRequest = (pr: PullRequestRef, right: number) => reveal(right, before => askPullRequest(before, pr));
   // There is one place for a preview: in a split it may be the other half's.
   const onScreen = sessions?.some(s => s.open && s.binding) ?? false;
   const hide = () => update?.(all => all.map(s => s.key === key || s.binding ? { ...s, ...CLOSED } : s));
   const opened = session?.pages.tabs.map(tab => tab.url) ?? [];
-  return { show, hide, open: !!session?.open, onScreen, opened, sessionKey: session && key };
+  /** The pull request on screen, if one is. */
+  const pullRequest = session?.open ? showsPullRequest(session.pages) : undefined;
+  /** The app has a tab in the open pane. */
+  const appOpen = !!session?.open && showsApp(session.pages);
+  return { show, showPullRequest, hide, open: !!session?.open, appOpen, pullRequest, onScreen, opened, sessionKey: session && key };
 }
 
 /** The preview's mark in the conversation's corner, with the plan's and the
  *  result's, while the project has an app running. Open, the preview is a card,
  *  and the mark is gone until the card closes. */
 export function PreviewMark({ shown, onOpen }: { shown: boolean; onOpen: () => void }) {
+  return <PaneMark shown={shown} label="App preview" title="Show the running app (⌘⇧B)" onOpen={onOpen}><PreviewIcon size={17} /></PaneMark>;
+}
+
+/** The same for the open pull request this conversation worked on. */
+export function PullRequestMark({ number, onOpen }: { number: number | null; onOpen: () => void }) {
+  // Leaving, it still says which one it was.
+  const last = useRef(number);
+  if (number !== null) last.current = number;
+  return <PaneMark shown={number !== null} label={`Pull request #${last.current}`} title={`Show pull request #${last.current}`} onOpen={onOpen}><PullRequestIcon size={17} /></PaneMark>;
+}
+
+function PaneMark({ shown, label, title, onOpen, children }: { shown: boolean; label: string; title: string; onOpen: () => void; children: ReactNode }) {
   return (
     <div className="klide-preview-mark" data-shown={shown || undefined}>
-      <button type="button" className="klide-ws-icon" aria-label="App preview" title="Show the running app (⌘⇧B)" onClick={onOpen}>
-        <PreviewIcon size={17} />
-      </button>
+      <button type="button" className="klide-ws-icon" aria-label={label} title={title} onClick={onOpen}>{children}</button>
     </div>
   );
 }

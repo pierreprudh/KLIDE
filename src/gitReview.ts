@@ -5,7 +5,7 @@
 // view: it calls the ipc wrapper, then applies the returned outcome.
 
 import type { GitFile } from "./gitTypes";
-import type { PrComment, PrCommit, PullRequest, PullRequestDetails } from "./ipc/git";
+import type { PrComment, PrCommit, PrReview, PrThread, PullRequest, PullRequestDetails } from "./ipc/git";
 import { GAP } from "./gap";
 
 // ── Derivations ──────────────────────────────────────────────────────────────
@@ -51,18 +51,22 @@ export function totalAdditions(files: GitFile[]): number {
   return changedFiles.length + stagedFiles.length;
 }
 
-/** One entry of the PR conversation timeline: commits and comments
+/** One entry of the PR conversation timeline: commits, comments and reviews
  *  interleaved in time, after the opening description. */
 export type PrTimelineEvent =
   | { kind: "commit"; at: number; commit: PrCommit }
-  | { kind: "comment"; at: number; comment: PrComment };
+  | { kind: "comment"; at: number; comment: PrComment }
+  | { kind: "review"; at: number; review: PrReview }
+  | { kind: "thread"; at: number; thread: PrThread };
 
 export function mergePrTimeline(
-  detail: Pick<PullRequestDetails, "commits" | "commentThread">
+  detail: Pick<PullRequestDetails, "commits" | "commentThread"> & { reviews?: PrReview[]; threads?: PrThread[] }
 ): PrTimelineEvent[] {
   const events: PrTimelineEvent[] = [
     ...detail.commits.map((c) => ({ kind: "commit" as const, at: c.createdAtMs, commit: c })),
     ...detail.commentThread.map((c) => ({ kind: "comment" as const, at: c.createdAtMs, comment: c })),
+    ...(detail.reviews ?? []).map((r) => ({ kind: "review" as const, at: r.createdAtMs, review: r })),
+    ...(detail.threads ?? []).filter((t) => t.comments.length > 0).map((t) => ({ kind: "thread" as const, at: t.comments[0].createdAtMs, thread: t })),
   ];
   // Stable sort: a commit and a comment with the same timestamp keep
   // commits-first order, matching the input concatenation above.
@@ -304,6 +308,13 @@ export function prCheckSummary(checks: PullRequest["checks"]) {
   const summary = !total ? value : problems.length ? problems.join(GAP) : passed === total ? "Passed" : "See results";
   const tone: PrSignalTone = failed || cancelled ? "attention" : total && passed === total ? "success" : pending ? "quiet" : "muted";
   return { passed, total, summary, value, tone };
+}
+
+/** Whether GitHub would take a merge now. It says so itself: clean, or with only
+ *  optional checks unhappy. Still working it out, or a word not known here, is
+ *  not a yes. */
+export function prTakesMerge(detail: Pick<PullRequestDetails, "badge" | "mergeable" | "mergeState">): boolean {
+  return detail.badge === "open" && detail.mergeable === "MERGEABLE" && ["CLEAN", "UNSTABLE", "HAS_HOOKS"].includes(detail.mergeState);
 }
 
 export function prReadinessSignals(

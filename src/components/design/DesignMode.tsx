@@ -13,20 +13,17 @@
 // Nothing starts by itself. An agent can open the pane, and only a click on Run
 // starts the project's server.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { openExternal } from "../../externalLink";
 import { SelectMenu } from "../SelectMenu";
 import { ContextMenu } from "../ContextMenu";
 import { DesignIcon, MoreIcon, PaneExpandIcon, ReplayIcon, SelectToolIcon, CommentToolIcon, UseToolIcon, CloseIcon, SendIcon, CheckIcon, UndoIcon, ChevronIcon } from "../../icons";
-import { Z } from "../../zLayers";
 import { closeDesignCanvas, designCanvasAlive, designCanvasCandidates, devServerStatus, openDesignCanvas, runDevServer, stopDevServer, type DesignCanvas } from "../../ipc/design";
 import { listWorkspaceDir, readWorkspaceTextFile } from "../../workspaceFs";
 import { errMessage } from "../../errors";
-import { SETTINGS, useSetting } from "../../settingsStore";
 import { portOf, type PreviewRequest } from "./previewTabs";
-import { alignPreview, glidePreview } from "./previewGlide";
+import { PaneFrame, usePaneFrame, type PanePlace } from "./PaneFrame";
 import { InspectionSharing } from "./InspectionSharing";
-import { designDockWidth, designTask, devCommand, projectPreviewUrl, sortTokens, type Rect, type ReviewItem, type Facts, type PageTokens } from "./designReview";
+import { designTask, devCommand, projectPreviewUrl, sortTokens, type Rect, type ReviewItem, type Facts, type PageTokens } from "./designReview";
 
 type Tool = "select" | "comment" | "use";
 type Size = { id: string; label: string; w: number | null; h: number | null };
@@ -40,8 +37,6 @@ const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 const GLIDE = 420;
 const INSPECTOR = 294;
 const BAR = 44;
-/** The narrowest pane that still shows a page, and what the chat keeps. */
-const MIN_PANE = 400, MIN_CHAT = 360;
 const urlKey = (root: string) => `klide.design.url:${root}`;
 const readUrl = (root: string) => { try { return localStorage.getItem(urlKey(root)) ?? ""; } catch { return ""; } };
 const saveUrl = (root: string, url: string) => { try { localStorage.setItem(urlKey(root), url); } catch { /* best effort */ } };
@@ -51,19 +46,13 @@ const short = (url: string) => url.replace(/^http:\/\//, "").replace(/^([^/]+)\/
 /** Why there is no page, in the pane's own words. `log` is the server's. */
 type Problem = { title: string; detail?: string; log?: string };
 
-type Props = {
+type Props = PanePlace & {
   workspaceRoot: string;
-  /** Hidden but kept mounted, so an unsent review survives closing. */
-  open: boolean;
   onClose: () => void;
   /** Send the review into the conversation this pane belongs to. */
   onSend: (task: string) => void;
   /** Who answers in that conversation: "Kit", "Claude Code"… */
   agent?: string;
-  /** Distance from the window's right edge — the conversation decides, so the
-   *  dock opens beside it rather than over it. */
-  right?: number;
-  availableWidth?: number;
   preview?: boolean;
   sessionKey?: string;
   /** The conversation whose agent may ask to see this page: every tab's own. */
@@ -72,24 +61,18 @@ type Props = {
   requestPreview?: PreviewRequest;
   /** The one server this pane is for. Without it, the project's app. */
   pinned?: string;
-  /** Hidden under the tab on screen, with its page still alive. */
-  behind?: boolean;
-  /** The tabs above the card, one for each server. */
-  tabs?: ReactNode;
-  expanded?: boolean;
-  /** Another conversation's app gives this one its place, or takes it. */
-  swap?: boolean;
-  onExpanded?: (expanded: boolean) => void;
   /** The page moved, or got a title. */
   onPage?: (url: string, title: string) => void;
   onIcon?: (icon: string | undefined) => void;
   /** Every server of this project that serves a page. */
   onServers?: (urls: string[]) => void;
   onPreview?: (preview: boolean) => void;
-  onWidth?: (width: number) => void;
 };
 
-export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, conversation, open, onClose, onSend, agent = "Kit", right = 8, availableWidth, preview = false, requestPreview, pinned, behind, swap, tabs, expanded: wantsExpanded = false, onExpanded, onPreview, onWidth, onPage, onIcon, onServers }: Props) {
+export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, conversation, open, onClose, onSend, agent = "Kit", preview = false, requestPreview, pinned, onPreview, onPage, onIcon, onServers, ...place }: Props) {
+  const { behind, onExpanded } = place;
+  const pane = usePaneFrame({ open, ...place });
+  const { expanded } = pane;
   const [address, setAddress] = useState(() => short(readUrl(sessionKey)));
   const [loadedUrl, setLoadedUrl] = useState("");
   const upstream = useRef("");
@@ -117,32 +100,9 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, conversa
   const [instant, setInstant] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [stageBox, setStageBox] = useState({ w: 0, h: 0 });
-  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
-  const [savedWidth, saveWidth] = useSetting(SETTINGS.previewWidth);
-  const [dragged, setDragged] = useState<number>();
-  const [resizing, setResizing] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; fromKeyboard: boolean } | null>(null);
-  // Leaving, the pane keeps the size it had: the conversation takes its room
-  // back at the same time, and would shrink it on the way out.
-  const shape = useRef({ availableWidth, expanded: wantsExpanded });
-  if (open || behind) shape.current = { availableWidth, expanded: wantsExpanded };
-  const { availableWidth: beside, expanded } = shape.current;
-  const space = beside || windowWidth;
-  const fitWidth = (width: number) => Math.min(windowWidth - right - 8, Math.max(MIN_PANE, Math.min(space - MIN_CHAT, width)));
-  const dockWidth = fitWidth(dragged ?? (savedWidth || designDockWidth(space)));
-  useEffect(() => {
-    let settle = 0;
-    const resize = () => {
-      setWindowWidth(window.innerWidth); setResizing(true);
-      clearTimeout(settle); settle = window.setTimeout(() => setResizing(false), 160);
-    };
-    window.addEventListener("resize", resize);
-    return () => { clearTimeout(settle); window.removeEventListener("resize", resize); };
-  }, []);
   // The page follows a dragged edge directly; it glides for everything else.
-  const glide = dragged !== undefined || resizing ? 0 : GLIDE;
-  useLayoutEffect(() => { onWidth?.(dockWidth); }, [dockWidth, onWidth]);
-  useLayoutEffect(alignPreview, [open]);
+  const glide = pane.direct ? 0 : GLIDE;
   const frame = useRef<HTMLIFrameElement>(null);
   const addressField = useRef<HTMLInputElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -504,22 +464,8 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, conversa
 
   const busy = connecting || approving || server === "starting" || (canvas !== null && !shown);
   const stopLabel = `Stop ${runCommand ?? "the dev server"}`;
-  return createPortal(
-    <aside className="klide-preview-pane" aria-label={preview ? "App preview" : "Design mode"} inert={!open} aria-hidden={!open}
-      data-open={open || behind || undefined} data-behind={behind || undefined} data-swap={swap || undefined} data-under-tabs={beside || expanded ? "" : undefined}
-      style={{ right, width: expanded ? beside || windowWidth - right - 8 : dockWidth, zIndex: behind ? Z.dock - 1 : Z.dock }}>
-      <div className="klide-preview-tabrow" style={{ width: dockWidth }}>{tabs}</div>
-      <div ref={stage} className="klide-preview-card">
-        <div hidden={expanded} className="klide-preview-grip" role="separator" tabIndex={0} aria-label="Resize preview" aria-orientation="vertical"
-          aria-valuenow={dockWidth} aria-valuemin={MIN_PANE} aria-valuemax={fitWidth(Infinity)} title="Drag to resize, double-click to reset"
-          onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setDragged(dockWidth); }}
-          onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) setDragged(window.innerWidth - right - e.clientX); }}
-          onLostPointerCapture={() => { if (dragged !== undefined) saveWidth(dockWidth); setDragged(undefined); }}
-          onDoubleClick={() => { glidePreview("width"); saveWidth(0); }}
-          onKeyDown={e => {
-            const step = { ArrowLeft: 24, ArrowRight: -24 }[e.key];
-            if (step) { e.preventDefault(); glidePreview("width"); saveWidth(fitWidth(dockWidth + step)); }
-          }} />
+  return (
+    <PaneFrame pane={pane} label={preview ? "App preview" : "Design mode"} open={open} behind={behind} swap={place.swap} tabs={place.tabs} card={stage}>
         <div className="klide-preview-bar">
           <form className="klide-preview-address" onSubmit={e => { e.preventDefault(); addressField.current?.blur(); void connect(address); }}>
             <input ref={addressField} value={address} onFocus={e => e.currentTarget.select()} onChange={e => setAddress(e.target.value)}
@@ -572,7 +518,7 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, conversa
             <div style={{ ...pageSize, transition: `width ${glide}ms ${EASE}, height ${glide}ms ${EASE}` }}>
               <div style={{ position: "relative", width: `${100 / scale}%`, height: `${100 / scale}%`, transform: `scale(${scale})`, transformOrigin: "0 0", transition: `transform ${glide}ms ${EASE}, width ${glide}ms ${EASE}, height ${glide}ms ${EASE}, border-radius ${glide}ms ${EASE}, box-shadow ${glide}ms ${EASE}`,
                 boxShadow: flush ? "none" : "0 0 0 .5px var(--panel-border), var(--shadow-raised)", borderRadius: flush ? 0 : "var(--radius-xl)", overflow: "hidden", background: shown ? "var(--bg-panel)" : "transparent" }}>
-                <iframe key={loadId} ref={frame} src={canvas.url} title="Your running app" style={{ width: "100%", height: "100%", border: 0, display: "block", opacity: shown ? 1 : 0, transition: `opacity 200ms ${EASE}`, pointerEvents: dragged === undefined ? undefined : "none" }} />
+                <iframe key={loadId} ref={frame} src={canvas.url} title="Your running app" style={{ width: "100%", height: "100%", border: 0, display: "block", opacity: shown ? 1 : 0, transition: `opacity 200ms ${EASE}`, pointerEvents: pane.dragging ? "none" : undefined }} />
                 <Ring r={tool !== "use" && hover && !sameBox ? hover : null} dashed instant={instant} />
                 <Ring r={pickedBox ?? draftBox} instant={instant} />
                 {!preview && items.map(i => {
@@ -606,9 +552,7 @@ export function DesignMode({ workspaceRoot, sessionKey = workspaceRoot, conversa
           resolve={c => setItems(is => is.map(i => (i.id === c.id && i.kind === "comment" ? { ...i, resolved: !i.resolved } : i)))}
           send={send} agent={agent} inspector={inspecting}
           hint={!canvas ? "Open your app to start" : tool === "use" ? "Using the page. V selects, C comments" : tool === "comment" ? "Click anything to leave a comment" : "Click anything to change it"} /></div>
-      </div>
-    </aside>,
-    document.body,
+    </PaneFrame>
   );
 }
 

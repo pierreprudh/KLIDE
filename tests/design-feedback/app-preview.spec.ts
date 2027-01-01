@@ -263,7 +263,7 @@ test("the preview and the conversation move as one", async ({ page }) => {
       seen.push({ card: document.querySelector(".klide-focus-main")!.getBoundingClientRect().right, pane: document.querySelector(".klide-preview-pane")!.getBoundingClientRect().left });
       if (performance.now() - from < 700) requestAnimationFrame(look); else done(seen);
     };
-    document.querySelector<HTMLElement>(leaves ? ".klide-preview-pane[data-open] .klide-preview-close" : ".klide-preview-mark > button")!.click();
+    document.querySelector<HTMLElement>(leaves ? ".klide-preview-pane[data-open] .klide-preview-close" : ".klide-preview-mark > [aria-label='App preview']")!.click();
     requestAnimationFrame(look);
   }), leaves);
   for (const move of ["leaves", "comes"]) {
@@ -287,7 +287,7 @@ test("expanding a preview that is still coming in glides too", async ({ page }) 
   await expect(pane(page)).toHaveCount(0);
   const widths = await page.evaluate(() => new Promise<number[]>(done => {
     const seen: number[] = [], pane = document.querySelector(".klide-preview-pane")!;
-    document.querySelector<HTMLElement>(".klide-preview-mark > button")!.click();
+    document.querySelector<HTMLElement>(".klide-preview-mark > [aria-label='App preview']")!.click();
     setTimeout(() => {
       seen.push(Math.round(pane.getBoundingClientRect().width));
       pane.querySelector<HTMLElement>('[aria-label="Expand"]')!.click();
@@ -368,7 +368,7 @@ test("closing the preview gives the strip back its place", async ({ page }) => {
 
 const corner = (page: Page) => page.evaluate(() => {
   const box = (q: string) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r && { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }; };
-  return { mark: box(".klide-preview-mark > button")!, panel: box("[data-side-panel-toggle]")!, card: box(".klide-focus-main")!, strip: box(".klide-ws-strip")!, composer: box("textarea")!, text: box("[data-conversation-message]")! };
+  return { mark: box(".klide-preview-mark > [aria-label='App preview']")!, panel: box("[data-side-panel-toggle]")!, card: box(".klide-focus-main")!, strip: box(".klide-ws-strip")!, composer: box("textarea")!, text: box("[data-conversation-message]")! };
 });
 
 test("the preview's button is in the conversation's corner before it was ever opened", async ({ page }) => {

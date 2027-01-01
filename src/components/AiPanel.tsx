@@ -151,6 +151,8 @@ import { FileTypeIcon } from "./fileMarks";
 import { DelegateLoginModal, DelegateTerminalSurface, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
 import { createListenerScope, listen } from "../tauriEvents";
 import { PreviewBinding, useConversationPreview } from "./design/PreviewHost";
+import { PullRequestLinks, pullRequestOf, samePullRequest, type PullRequestRef } from "../pullRequest";
+import { openPr, useOutcomesOf } from "../ipc/runOutcomes";
 import { useAppRunning } from "./design/appRunning";
 import { glidePreview } from "./design/previewGlide";
 import { inspectPreview } from "./design/previewInspection";
@@ -1321,20 +1323,26 @@ export function AiPanel({
   const lightboxRef = useRef<HTMLDivElement>(null);
   useModalFocus(lightboxRef, !!lightboxImage);
   const remoteMachine = isRemoteProvider(provider) ? conversationMachine(currentId) : null;
-  const { open: designOpen, onScreen: previewOnScreen, opened: previewed, show: showPreview, hide: hidePreview, sessionKey } = useConversationPreview(workspaceRoot, currentId, !!remoteMachine);
+  const { open: designOpen, appOpen, pullRequest: shownPullRequest, onScreen: previewOnScreen, opened: previewed, show: showPreview, showPullRequest, hide: hidePreview, sessionKey } = useConversationPreview(workspaceRoot, currentId, !!remoteMachine);
   const [previewWidth, setPreviewWidth] = useState<number>();
   const conversationRef = useRef<HTMLElement>(null);
   const openDesignRef = useRef<(preview?: boolean, request?: PreviewRequest) => void>(() => {});
   openDesignRef.current = (asPreview = false, request) => {
     // Asked for by hand, the preview is a toggle; an agent only ever shows it.
-    if (asPreview && !request && designOpen) { hidePreview(); return; }
+    if (asPreview && !request && designOpen && !shownPullRequest) { hidePreview(); return; }
     if (remoteMachine) { notify("The app preview works for projects on this Mac."); return; }
     if (!workspaceRoot) { notify("Open a project first. The preview shows its running app."); return; }
     if (!asPreview && !uiConversationRef.current) { notify("Design mode is for conversations about the interface — say which screen or component you want to work on."); return; }
-    const r = conversationRef.current?.getBoundingClientRect();
-    const right = variant !== "focus" && r && r.left > window.innerWidth / 2 ? Math.round(window.innerWidth - r.left + 8) : 8;
-    showPreview(asPreview, right, request);
+    showPreview(asPreview, paneRight(), request);
   };
+  // Docked on the right, the conversation has the pane on its left.
+  const paneRight = () => {
+    const r = conversationRef.current?.getBoundingClientRect();
+    return variant !== "focus" && r && r.left > window.innerWidth / 2 ? Math.round(window.innerWidth - r.left + 8) : 8;
+  };
+  const openPullRequestRef = useRef<(pr: PullRequestRef) => void>(() => {});
+  openPullRequestRef.current = pr => showPullRequest(pr, paneRight());
+  const [openPullRequest] = useState(() => (pr: PullRequestRef) => openPullRequestRef.current(pr));
   // Design mode is offered only on conversations about the interface.
   const uiConversation = useMemo(() => isInterfaceConversation(msgs), [msgs]);
   const uiConversationRef = useRef(uiConversation);
@@ -3738,8 +3746,18 @@ export function AiPanel({
   // A race is several of these side by side, and a side question sits in the
   // conversation that has the mark.
   const canPreview = variant === "focus" && !!workspaceRoot && !remoteMachine && !onSendToRace && !sideQuestion;
-  const appRunning = useAppRunning(workspaceRoot, canPreview && !designOpen && (!!fill || visible), previewed, streaming);
-  const previewMark = canPreview && appRunning && !designOpen;
+  const appRunning = useAppRunning(workspaceRoot, canPreview && !appOpen && (!!fill || visible), previewed, streaming);
+  const previewMark = canPreview && appRunning && !appOpen;
+  // The open pull request this conversation worked on, while it is not on screen.
+  const hasPullRequests = !onSendToRace && !sideQuestion;
+  const startedAt = (msgs.find(m => (m as { ts?: number }).ts) as { ts?: number } | undefined)?.ts ?? 0;
+  const outcomes = useOutcomesOf(
+    variant === "focus" && hasPullRequests && (!!fill || visible) && msgs.length > 0
+      ? [{ id: currentId, cwd: workspaceRoot ?? "", branch: displayedBranch ?? "", createdMs: startedAt }] : [],
+    String(streaming),
+  );
+  const ownPullRequest = pullRequestOf(openPr(outcomes[currentId])?.prUrl ?? "");
+  const pullRequestMark = ownPullRequest && !(shownPullRequest && samePullRequest(shownPullRequest, ownPullRequest)) ? ownPullRequest : null;
   const observerUp = githubPresence.runId === currentId && githubPresence.present;
   const columnHolds = [planSlot !== "none" && "plan", missionPresent && "Mission", observerUp && "GitHub", latestCompletion && "result", latestVisuals && "drawing"].filter((name): name is string => !!name);
   const column = columnGeometry({
@@ -3748,7 +3766,7 @@ export function AiPanel({
     visualUp: latestVisuals !== null,
     observerUp,
     missionUp: missionPresent,
-    controls: Number(columnHolds.length > 0) + Number(previewMark),
+    controls: Number(columnHolds.length > 0) + Number(previewMark) + Number(pullRequestMark !== null),
     over: wasOver.current,
     hidden: columnFold.folded,
     canvasWidth,
@@ -4474,6 +4492,7 @@ export function AiPanel({
   );
 
   return (
+    <PullRequestLinks.Provider value={hasPullRequests ? openPullRequest : null}>
     <div className={`klide-btw-layout${btw?.parentId === currentId ? " has-side" : ""}${sidePanelOpen ? " is-open" : ""}`} style={btw?.parentId === currentId ? { width: "100%", height: "100%", minWidth: 0 } : { display: "contents" }}>
     {sessionKey && (
       <PreviewBinding sessionKey={sessionKey} availableWidth={variant === "focus" ? workspaceSpace || canvasWidth : undefined} onWidth={setPreviewWidth} agent={providerDelegatesWork ? providerName(provider) : KIT_NAME}
@@ -5403,6 +5422,7 @@ export function AiPanel({
           open={sidePanelShown}
           onToggle={toggleSidePanel}
           preview={canPreview ? { shown: previewMark, onOpen: () => openDesign(true) } : undefined}
+          pullRequest={hasPullRequests ? { number: pullRequestMark?.number ?? null, onOpen: () => { if (ownPullRequest) openPullRequest(ownPullRequest); } } : undefined}
         />
       )}
       {variant === "focus" && (
@@ -6223,6 +6243,7 @@ export function AiPanel({
     </section>}
     </div>
     </div>
+    </PullRequestLinks.Provider>
   );
 }
 

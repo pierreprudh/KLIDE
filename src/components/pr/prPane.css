@@ -1,0 +1,74 @@
+/* The pull request pane: a page of text with its facts beside it. */
+.klide-preview-bar .klide-segmented { flex: none; min-width: 220px; }
+.klide-preview-bar.klide-pr-bar { border-color: transparent; transition: border-color var(--motion-med) var(--ease-out); }
+.klide-preview-bar.klide-pr-bar[data-under] { border-color: var(--border); }
+.klide-pr-bar .klide-button { min-height: 28px; margin-left: 6px; box-shadow: none; }
+.klide-pr-bar .klide-button:hover, .klide-pr-page .klide-button:hover { transform: none; }
+.klide-pr-lines { font-variant-numeric: tabular-nums; }
+.klide-pr-lines b { font-weight: 500; color: var(--diff-add); }
+.klide-pr-lines i { font-style: normal; color: var(--diff-remove); }
+
+.klide-pr-scroll { position: absolute; inset: 44px 0 0; overflow: auto; overscroll-behavior: contain; user-select: text; container-type: inline-size; }
+.klide-pr-scroll[hidden] { display: none; }
+.klide-pr-scroll:focus { outline: none; }
+/* While finding, the bar has a row of its own and the line moves below it. */
+.klide-pr-scroll[data-finding] { top: 90px; }
+.klide-preview-bar.klide-pr-bar[data-finding] { height: 90px; padding-bottom: 46px; }
+/* The soft mark is lost on the red and green of a changed line. */
+.klide-pr-diff [data-diff-row]::highlight(klide-conversation-match),
+.klide-pr-diff [data-diff-row] *::highlight(klide-conversation-match) { background-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.klide-pr-page {
+  box-sizing: border-box;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 24px 24px 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 168px;
+  grid-template-rows: auto 1fr;
+  column-gap: 40px;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+}
+.klide-pr-page h1, .klide-pr-page h2, .klide-pr-page p { margin: 0; }
+.klide-pr-page > header { margin-bottom: 28px; }
+.klide-pr-page h1 { font-size: var(--fs-xxl); font-weight: 600; line-height: 1.25; letter-spacing: -.02em; color: var(--fg-strong); text-wrap: balance; overflow-wrap: anywhere; }
+.klide-pr-page > header p { margin-top: 8px; font-size: var(--fs-base); color: var(--fg-subtle); }
+.klide-pr-page > header .klide-pr-stale { color: var(--danger); }
+.klide-pr-text { grid-column: 1; min-width: 0; }
+.klide-pr-quiet { color: var(--fg-subtle); }
+.klide-pr-activity { margin-top: 44px; }
+.klide-pr-activity > h2 { margin-bottom: 16px; font-size: var(--fs-lg); font-weight: 600; letter-spacing: -.01em; color: var(--fg-strong); }
+
+.klide-pr-facts { grid-column: 2; grid-row: 1 / span 2; align-self: start; position: sticky; top: 24px; padding-top: 5px; display: flex; flex-direction: column; align-items: flex-start; gap: 24px; font-size: var(--fs-base); line-height: 20px; color: var(--fg); user-select: none; }
+.klide-pr-facts > section { width: 100%; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.klide-pr-facts h2 { font-size: var(--fs-xs); font-weight: 400; color: var(--fg-subtle); }
+.klide-pr-facts section > :is(span, button) { max-width: 100%; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.klide-pr-facts section svg { flex: none; color: var(--fg-subtle); }
+.klide-pr-facts section > span > img + img { margin-left: -12px; }
+.klide-pr-facts section button { padding: 0; border: 0; background: transparent; font: inherit; color: inherit; cursor: default; }
+.klide-pr-facts section button:hover { color: var(--fg-strong); }
+.klide-pr-facts .klide-pr-wrong.klide-pr-wrong { color: var(--danger); }
+.klide-pr-facts ul { list-style: none; width: 100%; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--fs-xs); color: var(--fg-subtle); }
+.klide-pr-facts li, .klide-pr-facts li > button { width: 100%; display: flex; justify-content: space-between; gap: 10px; text-align: left; }
+.klide-pr-facts li span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Too narrow for two columns, the facts stand two by two under the title. */
+@container (max-width: 540px) {
+  .klide-pr-page { display: block; }
+  .klide-pr-facts { position: static; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; margin-bottom: 32px; padding: 0; }
+  .klide-pr-facts > section { gap: 4px; }
+  .klide-pr-facts > button { grid-column: 1 / -1; justify-self: start; }
+}
+
+.klide-pr-comment { margin-top: 28px; min-height: 44px; box-sizing: border-box; display: flex; align-items: flex-end; gap: 8px; padding: 7px 7px 7px 14px; border: var(--hairline-composer); border-radius: var(--radius-xl); }
+.klide-pr-comment:focus-within { border-color: var(--border-strong); }
+.klide-pr-comment textarea {
+  flex: 1; min-width: 0; min-height: 28px; max-height: 220px; box-sizing: border-box; padding: 3px 0;
+  field-sizing: content; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit;
+}
+.klide-pr-comment textarea:focus-visible { outline: none; box-shadow: none; }
+.klide-pr-comment textarea::placeholder { color: var(--fg-dim); }
+.klide-pr-comment .klide-button { min-height: 28px; box-shadow: none; }
+
+.klide-pr-diff { padding: 4px 12px 24px; }
+.klide-pr-none { height: 100%; display: grid; place-items: center; }

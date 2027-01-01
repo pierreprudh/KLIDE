@@ -1,0 +1,31 @@
+/* GitHub text as a page: air between blocks, headings that stand above the text.
+   The renderer sets its spacing inline, for a conversation's tighter rhythm. */
+.klide-gh { min-width: 0; line-height: 1.6; color: var(--fg); overflow-wrap: anywhere; }
+.klide-gh > * { margin: 0 !important; }
+.klide-gh > * + * { margin-top: 12px !important; }
+.klide-gh > .klide-md-heading { font-size: var(--fs-lg) !important; font-weight: 600 !important; letter-spacing: -.01em; }
+.klide-gh > .klide-md-heading[data-level="1"] { font-size: var(--fs-xl) !important; }
+.klide-gh > .klide-md-heading[data-level="3"] { font-size: inherit !important; }
+.klide-gh > * + .klide-md-heading { margin-top: 28px !important; }
+.klide-gh > .klide-md-heading + * { margin-top: 8px !important; }
+
+/* A short name in code moves to the next line whole. */
+.klide-gh :not(pre) > code { display: inline-block; max-width: 100%; }
+
+.klide-gh > ul:not(.klide-md-tasks) { list-style: disc !important; padding-left: 20px !important; }
+.klide-gh > ul:not(.klide-md-tasks) > li + li, .klide-gh > ol > li + li { margin-top: 4px !important; }
+.klide-gh li::marker { color: var(--fg-dim); }
+.klide-gh .klide-md-tasks > li {
+  gap: 10px !important; padding: 0 !important; font-size: inherit !important; line-height: inherit !important;
+  color: inherit !important; text-decoration: none !important;
+}
+.klide-gh .klide-md-tasks > li + li { margin-top: 8px; }
+.klide-gh .klide-md-tasks > li > :first-child {
+  box-sizing: border-box; width: 14px !important; height: 14px !important; margin-top: 4px !important;
+  border: var(--line-w) solid var(--border-strong) !important; border-radius: var(--radius-sm) !important; font-size: 11px !important;
+}
+.klide-gh .klide-md-tasks > li[data-done] > :first-child { border-color: transparent !important; background: var(--control-primary-bg) !important; color: var(--control-primary-fg) !important; }
+
+.klide-gh > .klide-disclosure > summary { gap: 8px; opacity: 1; color: var(--fg-subtle); }
+.klide-gh > .klide-disclosure > summary:hover, .klide-gh > .klide-disclosure[open] > summary { color: var(--fg-strong); }
+.klide-gh > .klide-disclosure > .klide-gh { padding: 10px 0 4px 19px; }
