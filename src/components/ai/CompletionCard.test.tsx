@@ -107,21 +107,6 @@ describe("the island card", () => {
     expect(html).toContain("2 files changed");
     expect(html).not.toContain('data-compact="1"');
   });
-
-  // Folded, it is the plan's pill: mark, count, nothing else — and its job is
-  // to open the column, not its own evidence.
-  it("folds to a mark when the column is closed", () => {
-    const html = renderToStaticMarkup(
-      <CompletionCard variant="island" folded completion={withFiles}
-        onReview={() => {}} onUnfold={() => {}} />,
-    );
-    expect(html).toContain("klide-result-mark");
-    expect(html).toContain('data-folded="1"');
-    expect(html.split("<svg").length - 1).toBe(1);
-    expect(html).toContain("Open the side panel");
-    expect(html).not.toContain("klide-result-island-title");
-    expect(html).not.toContain("klide-result-island-close");
-  });
 });
 
 describe("documents a command produced", () => {
@@ -270,47 +255,6 @@ describe("ResultEvidence", () => {
   });
   it("keeps permission warnings accessible", () => {
     expect(renderEvidence({ ...completion, warnings: ["Permission denied"] })).toContain("Permission denied");
-  });
-
-  // "I have 2 times the same icons — wire in only one, the document created,
-  // using the logos", then the sketch: one disc, two overlapping, three
-  // overlapping. The mark is a stack of the documents' app marks, capped at
-  // three, and the count says how many more there are.
-  it("folds to a stack of the documents' marks, three at most, and counts the rest", () => {
-    const html = renderToStaticMarkup(
-      <CompletionCard variant="island" folded onUnfold={() => {}} onReview={() => {}}
-        completion={{ ...completion, artifacts: [
-          DECK,
-          { path: "decks/Q3 notes.pptx", bytes: 100, created: true },
-          { path: "memo.docx", bytes: 100, created: true },
-          { path: "report.md", bytes: 100, created: true },
-        ] }} />,
-    );
-    expect(html).toContain("klide-result-app-stack");
-    expect(html.split("klide-result-app-disc").length - 1).toBe(3);
-    // Per document, not per kind: two decks and a memo are three pictures.
-    expect(html.split("<img").length - 1).toBe(3);
-    expect(html).toContain("powerpoint");
-    expect(html).toContain("word");
-    // The fourth is beyond the stack; no review glass anywhere.
-    expect(html).not.toContain("<svg");
-    expect(html).toContain("+1");
-    expect(html).toContain("4 documents");
-  });
-
-  it("is one disc for one document, two for two, with no count beside them", () => {
-    const stack = (paths: string[]) => renderToStaticMarkup(
-      <CompletionCard variant="island" folded onUnfold={() => {}} onReview={() => {}}
-        completion={{ ...completion, artifacts: paths.map((path) => ({ path, bytes: 100, created: true })) }} />,
-    );
-    const one = stack(["report.md"]);
-    expect(one.split("klide-result-app-disc").length - 1).toBe(1);
-    expect(one).toContain('stroke="currentColor"');
-    expect(one).not.toContain("klide-result-meta");
-    const two = stack(["report.md", "site/index.html"]);
-    expect(two.split("klide-result-app-disc").length - 1).toBe(2);
-    expect(two.split("<svg").length - 1).toBe(2);
-    expect(two).not.toContain("klide-result-meta");
   });
 
   it("gives a Markdown document its mark in the evidence rows too", () => {

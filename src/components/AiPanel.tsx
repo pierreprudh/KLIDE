@@ -10,6 +10,8 @@ import { turnSubagents } from "./ai/turnSubagents";
 import { SideQuestionText } from "./ai/SideQuestionText";
 import { SideQuestionResize } from "./ai/SideQuestionResize";
 import "./ai/sideQuestions.css";
+import "./ai/islandColumn.css";
+import { useColumnFold } from "./ai/useColumnFold";
 import { PARENT_SNAPSHOT, sideQuestionDirective, sideQuestionModel, sideQuestionContext } from "./ai/sideQuestions";
 import { useProviderMenu } from "../hooks/useProviderMenu";
 import { providerMenuStacks } from "./providerMenuViews";
@@ -93,7 +95,8 @@ import { disabledToolsFor, toolsForMode } from "../agent/tools";
 import { readWorkspaceTextFile, workspacePathExists } from "../workspaceFs";
 import { listWorkspaceFiles } from "./ai/workspaceFiles";
 import { TodoStrip, type TodoStripSlot } from "./TodoStrip";
-import { columnGeometry, fitsColumn, showsVisuals } from "./ai/canvasColumn";
+import { columnGeometry, CONTROL_BAND, fitsColumn, showsVisuals } from "./ai/canvasColumn";
+import { SidePanelTools, usePopUpDismiss } from "./ai/SidePanelTools";
 
 /** The documents a completion produced, as the viewer's rail wants them. */
 // The slice of the harness client the run controller drives. One object at
@@ -143,11 +146,11 @@ import { ConnectorsMenu } from "./lazySurfaces";
 import { formatClock, formatDayStamp } from "../time";
 import { stampBefore } from "./ai/turnStamps";
 import { WorkingRow } from "./ai/WorkingRow";
-import { AttachIcon, CloseIcon, CompactIcon, CopyIcon, ExpandIcon, MemoryIcon, MissionWorkflowIcon, SparkleIcon, VibeThinkingIcon } from "../icons";
+import { AttachIcon, CloseIcon, CompactIcon, CopyIcon, ExpandIcon, MemoryIcon, SparkleIcon, VibeThinkingIcon } from "../icons";
 import { FileTypeIcon } from "./fileMarks";
 import { DelegateLoginModal, DelegateTerminalSurface, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
 import { createListenerScope, listen } from "../tauriEvents";
-import { PreviewBinding, PreviewMark, useConversationPreview } from "./design/PreviewHost";
+import { PreviewBinding, useConversationPreview } from "./design/PreviewHost";
 import { useAppRunning } from "./design/appRunning";
 import { glidePreview } from "./design/previewGlide";
 import { inspectPreview } from "./design/previewInspection";
@@ -3715,24 +3718,39 @@ export function AiPanel({
     const whole = !card?.parentElement || card.clientWidth > card.parentElement.clientWidth - 18;
     if (previewOnScreen || whole || fitsColumn(canvasWidth)) setColumnYields(false);
   }, [crowded, previewOnScreen, canvasWidth]);
-  const openSidePanel = () => {
-    setSidePanelHidden(false);
-    if (crowded) hidePreview(); else setColumnYields(false);
-  };
+  // Beside the prose the panel stays as the reader left it. With no room there
+  // it opens over the conversation instead, on demand, and nothing moves.
+  // The Classic style lays the preview over the canvas instead of beside it.
+  const covered = designOpen && focusStyle !== "workspace" ? (previewWidth ?? designDockWidth(window.innerWidth)) + 8 : 0;
+  const columnOver = columnYields || !fitsColumn(canvasWidth) || (covered > 0 && !fitsColumn(canvasWidth - covered));
+  const [popUp, setPopUp] = useState(false);
+  useEffect(() => { if (!columnOver) setPopUp(false); }, [columnOver]);
+  useEffect(() => setPopUp(false), [currentId]);
+  const columnFold = useColumnFold(columnOver ? !popUp : sidePanelHidden);
+  // Cards on their way out keep the shape they had.
+  const wasOver = useRef(columnOver);
+  if (columnFold.folded || !columnOver) wasOver.current = columnOver;
+  const columnRef = useRef<HTMLDivElement>(null);
+  const sidePanelShown = columnOver ? popUp : !sidePanelHidden;
+  const toggleSidePanel = () => columnOver ? setPopUp(open => !open) : setSidePanelHidden(hidden => !hidden);
+  usePopUpDismiss(columnRef, variant === "focus" && columnOver && popUp, () => setPopUp(false));
 
   // A race is several of these side by side, and a side question sits in the
   // conversation that has the mark.
   const canPreview = variant === "focus" && !!workspaceRoot && !remoteMachine && !onSendToRace && !sideQuestion;
   const appRunning = useAppRunning(workspaceRoot, canPreview && !designOpen && (!!fill || visible), previewed, streaming);
   const previewMark = canPreview && appRunning && !designOpen;
+  const observerUp = githubPresence.runId === currentId && githubPresence.present;
+  const columnHolds = [planSlot !== "none" && "plan", missionPresent && "Mission", observerUp && "GitHub", latestCompletion && "result", latestVisuals && "drawing"].filter((name): name is string => !!name);
   const column = columnGeometry({
     planSlot,
     resultUp: latestCompletion !== undefined,
     visualUp: latestVisuals !== null,
-    observerUp: githubPresence.runId === currentId && githubPresence.present,
+    observerUp,
     missionUp: missionPresent,
-    previewMark,
-    hidden: sidePanelHidden || columnYields,
+    controls: Number(columnHolds.length > 0) + Number(previewMark),
+    over: wasOver.current,
+    hidden: columnFold.folded,
     canvasWidth,
   });
 
@@ -3749,13 +3767,18 @@ export function AiPanel({
   // (`.inline-visual-page` in tokens.css); in the workbench panel it is 0 and
   // the page spans the panel.
   const readingBleed = variant === "focus" && canvasWidth > 0
-    ? Math.max(0, Math.min((1040 - 760) / 2, (canvasWidth - 760 - focusInset) / 2 - 20))
+    ? Math.max(0, Math.min((1040 - 760) / 2, (canvasWidth - 760 - focusInset) / 2 - 20, (canvasWidth - 760 + focusInset) / 2 - column.lane))
     : 0;
   // In Focus the transcript scrolls under the composer, so its last lines
   // dissolve over the final 40px instead of being cut flat at the composer's
   // top edge; the bottom padding grows by the same amount so a transcript
   // scrolled to its end still shows its last line in full above the fade.
   const focusFade = variant === "focus" ? 40 : 0;
+  // The same at the top, under the buttons in the corner.
+  const focusBand = variant === "focus" && column.band ? CONTROL_BAND : 0;
+  const transcriptMask = focusFade && !delegateSession
+    ? `linear-gradient(to bottom, ${focusBand ? `transparent ${focusBand}px, black ${focusBand + 24}px` : "black"}, black calc(100% - ${focusFade}px), transparent)`
+    : undefined;
   // Permission gate: the harness pauses and emits a request — a shell command,
   // a network target, or a message to another agent — and the user approves or
   // rejects (approveCommand / rejectCommand) before it runs. The card renders
@@ -4654,7 +4677,7 @@ export function AiPanel({
       <div ref={canvasRef} style={{ position: "relative", flex: 1, minHeight: 0, display: "flex" }}>
         {!delegateSession && msgs.length > 0 && (
           <ConversationSearchBar key={currentId} ref={conversationSearchRef} messages={msgs}
-            insetRight={variant === "focus" ? focusGutterRight : undefined}
+            insetRight={variant === "focus" ? `max(${focusGutterRight}, ${column.lane}px)` : undefined}
             onReveal={revealConversationMessage} onCloseSearch={messageReveal.clear} />
         )}
 
@@ -4664,7 +4687,7 @@ export function AiPanel({
           data-conversation-id={currentId ?? undefined}
           data-delegate={delegateSession || undefined}
           onScroll={updateStickFromScroll}
-          style={{ flex: 1, overflowX: "hidden", overflowY: delegateSession ? "hidden" : "auto", padding: delegateSession ? 0 : variant === "focus" ? `14px ${focusGutterRight} ${16 + focusFade + todoDockHeight}px ${focusGutterLeft}` : `10px 12px ${12 + todoDockHeight}px`, transition: "padding 420ms cubic-bezier(0.32, 0.72, 0, 1)", maskImage: focusFade && !delegateSession ? `linear-gradient(to bottom, black calc(100% - ${focusFade}px), transparent)` : undefined, WebkitMaskImage: focusFade && !delegateSession ? `linear-gradient(to bottom, black calc(100% - ${focusFade}px), transparent)` : undefined, fontSize: variant === "focus" ? 13.5 : 13, display: delegateSession ? "flex" : msgs.length === 0 ? "grid" : "block", placeItems: !delegateSession && msgs.length === 0 ? "center" : undefined, minWidth: 0, minHeight: 0, overscrollBehavior: "contain", overflowAnchor: "none", ["--reading-bleed" as string]: `${Math.round(readingBleed)}px`, ["--transcript-fade-bottom" as string]: `${focusFade && !delegateSession ? focusFade : 0}px` } as CSSProperties}
+          style={{ flex: 1, overflowX: "hidden", overflowY: delegateSession ? "hidden" : "auto", padding: delegateSession ? 0 : variant === "focus" ? `${14 + focusBand}px ${focusGutterRight} ${16 + focusFade + todoDockHeight}px ${focusGutterLeft}` : `10px 12px ${12 + todoDockHeight}px`, transition: "padding 420ms cubic-bezier(0.32, 0.72, 0, 1), --transcript-band 420ms cubic-bezier(0.32, 0.72, 0, 1)", scrollPaddingTop: focusBand, maskImage: transcriptMask, WebkitMaskImage: transcriptMask, fontSize: variant === "focus" ? 13.5 : 13, display: delegateSession ? "flex" : msgs.length === 0 ? "grid" : "block", placeItems: !delegateSession && msgs.length === 0 ? "center" : undefined, minWidth: 0, minHeight: 0, overscrollBehavior: "contain", overflowAnchor: "none", ["--reading-bleed" as string]: `${Math.round(readingBleed)}px`, ["--transcript-band" as string]: `${focusBand}px`, ["--transcript-fade-bottom" as string]: `${focusFade && !delegateSession ? focusFade : 0}px` } as CSSProperties}
         >
         {delegateSession ? (
           <DelegateTerminalSurface
@@ -5191,7 +5214,7 @@ export function AiPanel({
         </div>}
         <ConversationObservers key={currentId} runId={currentId} msgs={msgs} messageRoot={scrollRef.current}
           onGithubPresence={onGithubPresence}
-          sidebar={variant === "focus" ? { target: observerSidebarTarget, folded: column.planFolded, onUnfold: openSidePanel } : undefined}
+          sidebar={variant === "focus" ? observerSidebarTarget : undefined}
           onFollowup={() => {
           if (runView.processing || runView.following) return false;
           controller.attach({ conversationId: currentId, provider });
@@ -5373,76 +5396,36 @@ export function AiPanel({
           below the canvas is the column's to use.
           Everywhere else the plan docks over the composer and this column
           does not exist. */}
+      {variant === "focus" && canvasWidth > 0 && (
+        <SidePanelTools
+          covered={covered}
+          holds={columnHolds}
+          open={sidePanelShown}
+          onToggle={toggleSidePanel}
+          preview={canPreview ? { shown: previewMark, onOpen: () => openDesign(true) } : undefined}
+        />
+      )}
       {variant === "focus" && (
         <div
+          ref={columnRef}
           className="klide-island-column"
+          data-over={wasOver.current || undefined}
+          data-folding={columnFold.leaving || undefined}
+          data-folded={columnFold.folded || undefined}
           style={{
             position: "absolute",
-            top: 16,
-            right: 18,
+            top: 42,
+            right: covered + 14,
             zIndex: 6,
-            width: `min(${column.width}px, calc(100% - 36px))`,
+            width: column.width,
             display: "flex",
             flexDirection: "column",
-            gap: 10,
-            // A short window cannot fit a long plan, a result and a question
-            // at once, and the question is the one that must stay reachable
-            // — it holds the run. So the column spans the side and scrolls
-            // inside it: a wheel over any card bubbles to this scroller even
-            // though the column itself takes no hits. The height is definite
-            // rather than a cap, so a card that opens (the result) can claim
-            // the space the others are not using instead of standing as a
-            // block of its own; the others keep their natural size, since a
-            // flex item does not shrink below its content.
-            bottom: 16,
+            // As tall as what it holds, up to the canvas: then it scrolls, and
+            // the result gives way before the others do.
             overflowY: "auto",
             overscrollBehavior: "contain",
-            // The column is only geometry; each card takes its own clicks
-            // back so the conversation stays reachable around them.
-            pointerEvents: "none",
           }}
         >
-          {/* Open, the column heads with one control: close. Closed, the corner
-              is marks — the plan's own reopen pill and, beside it, the result's
-              — the way the plan has always folded. So the main view carries
-              icons rather than a panel, and either icon opens the panel. */}
-          {/* The close control keeps its place at the head of the column and
-              slides in and out of it, rather than appearing and vanishing: the
-              cards below it move by the height of one row either way, and a
-              row that pops takes the whole stack with it. Its slot stays
-              mounted so both directions animate (tokens.css owns the curve and
-              the reduced-motion guard). */}
-          <div className="klide-island-head">
-            {canPreview && <PreviewMark shown={previewMark} onOpen={() => openDesign(true)} />}
-            <div className="klide-island-close-slot" data-shown={column.showClose ? "1" : undefined}>
-              <button
-                tabIndex={column.showClose ? undefined : -1}
-                aria-hidden={column.showClose ? undefined : true}
-                type="button"
-                onClick={() => setSidePanelHidden(true)}
-                aria-label="Close the side panel"
-                title="Close the side panel"
-                style={{
-                  pointerEvents: "auto",
-                  width: 24,
-                  height: 24,
-                  display: "grid",
-                  placeItems: "center",
-                  padding: 0,
-                  border: "none",
-                  borderRadius: "var(--radius-sm)",
-                  background: "transparent",
-                  color: "var(--fg-dim)",
-                  cursor: "default",
-                  transition: "color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out)",
-                }}
-                onMouseEnter={(e) => { e.currentTarget.style.color = "var(--fg-strong)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
-                onMouseLeave={(e) => { e.currentTarget.style.color = "var(--fg-dim)"; e.currentTarget.style.background = "transparent"; }}
-              >
-                <CloseIcon size={14} />
-              </button>
-            </div>
-          </div>
           {(
           <TodoStrip
             workspaceRoot={workspaceRoot}
@@ -5450,35 +5433,24 @@ export function AiPanel({
             goal={msgs.find((m) => m.role === "user")?.content.trim() || undefined}
             running={streaming}
             variant="island"
-            folded={column.planFolded}
-            onUnfold={openSidePanel}
             onDockHeightChange={setTodoDockHeight}
             onPresenceChange={setPlanSlot}
           />
           )}
-          {missionPresent && <div style={{ pointerEvents: "auto", flexShrink: 0, alignSelf: column.planFolded ? "flex-end" : "stretch" }}>
-            {column.planFolded
-              ? <button type="button" className="github-observer-mark" aria-label="Show Mission" title="Mission" onClick={openSidePanel}><MissionWorkflowIcon size={22} /></button>
-              : <MissionLibrary workspaceRoot={workspaceRoot ?? null} coordinatorRunId={currentId} onOpenRun={onOpenRunInMissionControl} />}
+          {missionPresent && !columnFold.folded && <div className="klide-island-card klide-island-surface" style={{ pointerEvents: "auto", flexShrink: 0 }}>
+            <MissionLibrary workspaceRoot={workspaceRoot ?? null} coordinatorRunId={currentId} onOpenRun={onOpenRunInMissionControl} />
           </div>}
-          {/* The result lives in the corner whether the column is open or
-              folded — "a document or review should stay in icons" — and its
-              own resting state is that icon. The card draws that mark itself
-              when the column is folded; a second pill here drew the same
-              result twice. */}
           <div ref={setObserverSidebarTarget} className="github-observer-sidebar-slot" />
           {latestCompletion && (
             <CompletionCard
               variant="island"
               onOpenDesign={workspaceRoot ? openDesign : undefined}
-              folded={column.planFolded}
-              onUnfold={openSidePanel}
               completion={latestCompletion}
               disabled={streaming}
               onReview={!remoteMachine && onReviewChanges ? (path) => onReviewChanges({ runId: latestCompletion.runId, title: "Run changes", path }) : undefined}
               onOpenArtifact={!remoteMachine && onOpenArtifact ? (path) => onOpenArtifact({ runId: latestCompletion.runId, path, documents: documentSet(latestCompletion) }) : undefined}
               onPreviewArtifact={remoteMachine ? undefined : onPreviewArtifact}
-              loadChanges={listCheckpoints}
+              loadChanges={columnFold.folded ? undefined : listCheckpoints}
               revert={completionRevert(latestCompletion)}
               checkpointsVersion={checkpointsVersion}
             />
@@ -5487,8 +5459,6 @@ export function AiPanel({
             <VisualIsland
               visuals={latestVisuals.visuals}
               sourceKey={latestVisuals.sourceKey}
-              folded={column.planFolded}
-              onUnfold={openSidePanel}
             />
           )}
         </div>

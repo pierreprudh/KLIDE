@@ -2374,45 +2374,6 @@ textarea::placeholder { color: var(--fg-subtle); }
   }
 }
 
-/* The canvas column's close control. It lives in a slot that collapses rather
-   than unmounting, so the control slides up out of the corner and the cards
-   under it travel by exactly one row — both ways, which a conditional render
-   cannot do (an unmounted element has no exit). Height carries the movement,
-   opacity and a 6px lift carry the arrival. */
-.klide-island-head {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-}
-.klide-island-close-slot {
-  flex-shrink: 0;
-  width: 0;
-  height: 0;
-  opacity: 0;
-  overflow: hidden;
-  transform: translateY(-6px);
-  transition:
-    width 260ms cubic-bezier(0.32, 0.72, 0, 1),
-    height 260ms cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 160ms var(--ease-out),
-    transform 260ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.klide-island-close-slot[data-shown="1"] {
-  width: 28px;
-  height: 30px;
-  padding: 3px 0 3px 4px;
-  box-sizing: border-box;
-  opacity: 1;
-  transform: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .klide-island-close-slot {
-    transition: none;
-  }
-}
-
 /* A run parked on the user — a question to answer, a diff to review, a command
    to approve (QuestionCard, InlineDiffReview, InlineCommandReview all wear
    this class). Three surfaces referenced `.ai-qa-card` with no rule behind it,
@@ -11979,11 +11940,8 @@ button.klide-code-card-body:hover {
 .github-observer-container { container-type:inline-size; width:100%; min-width:0; }
 .github-observer { display:grid; grid-template-columns:max-content minmax(0,1fr) max-content; align-items:center; gap:20px; padding:18px 22px; margin:10px auto; border:var(--hairline); border-radius:var(--radius-xl); background:var(--bg-elevated); width:92%; max-width:760px; min-width:0; box-sizing:border-box; }
 .github-observer-identity { display:flex; align-items:center; gap:14px; }
-.github-observer-sidebar-slot { display:flex; flex-direction:column; gap:10px; flex-shrink:0; }
+.github-observer-sidebar-slot { display:flex; flex-direction:column; flex-shrink:0; }
 .github-observer-sidebar-slot:empty { display:none; }
-.github-observer-sidebar { pointer-events:auto; margin:0; padding:14px; gap:16px; grid-template-columns:1fr; width:100%; }
-.github-observer-sidebar .github-observer-line { overflow-wrap:anywhere; }
-.github-observer-mark { pointer-events:auto; align-self:flex-end; display:grid; place-items:center; width:44px; height:44px; border:var(--hairline); border-radius:var(--radius-xl); background:var(--bg-elevated); cursor: default; }
 .github-observer-logo { width:38px; height:38px; flex-shrink:0; }
 .github-observer-pr { align-self:center; white-space:nowrap; font-size:15px; line-height:1.2; font-weight:600; letter-spacing:-.01em; color:var(--fg-strong); }
 .github-observer-content { position:relative; min-width:0; display:flex; align-items:center; justify-self:center; gap:10px; }
@@ -12028,24 +11986,13 @@ button.klide-code-card-body:hover {
   .github-observer-content { justify-self:start; }
   .github-observer-actions { flex-direction:column; }
 }
-.github-observer.github-observer-sidebar { grid-template-columns:1fr; padding:14px 16px 10px; gap:12px; }
-.github-observer-sidebar .github-observer-identity { gap:10px; }
-.github-observer-sidebar .github-observer-pr { font-size:14px; }
-.github-observer-sidebar .github-observer-line { gap:4px; font-size:12px; }
-.github-observer-sidebar .github-observer-actions { display:flex; flex-direction:row; justify-content:space-between; gap:8px; border-top:var(--hairline); padding-top:8px; }
-.github-observer-sidebar:has(.github-observer-stop) .github-observer-actions { margin-top:0; }
-.github-observer-sidebar .github-observer-content { justify-self:stretch; gap:10px; }
-.github-observer-sidebar .github-observer-content:has(.github-observer-stop) { margin-bottom:18px; }
 .github-observer-state > :first-child { margin-left:0; }
 /* Claude Code settings card (CliConfigCard): a setting's name brightens
    under the pointer; a changed one stays accent. */
 .cli-config-name { color: var(--fg-subtle); transition: color var(--motion-fast) ease-out; }
 .cli-config-row:hover .cli-config-name { color: var(--fg-strong); }
 .cli-config-name[data-changed] { color: var(--accent-strong); }
-/* Side panel: the check sits in the logo's 28px column so status text lines
-   up under "PR #n", and the hover arrow takes no width, so both actions reach
-   the divider's ends. */
-.github-observer-sidebar .github-observer-content > :first-child { margin-inline:5px; }
+/* The hover arrow takes no width, so the last action reaches the edge. */
 .github-observer-sidebar .github-observer-arrow { width:0; margin-left:4px; margin-right:-4px; }
 
 /* Mission task edits use the same quiet, compact control rhythm as the panel. */
@@ -13180,12 +13127,19 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   transition: none !important;
 }
 
+/* How far down the text stays clear of the conversation's corner buttons. */
+@property --transcript-band {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* In the Workspace card the current conversation's tab flows into the card's
    top edge, so the transcript fades out under it instead of running a message
    bubble straight into the tab. Keeps the bottom fade AiPanel sets. */
 .klide-focus-shell[data-style="workspace"] :is([data-transcript-scroller], [data-leaving]):not([data-delegate]) {
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
-  mask-image: linear-gradient(to bottom, transparent, #000 24px, #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
+  -webkit-mask-image: linear-gradient(to bottom, transparent var(--transcript-band), #000 calc(var(--transcript-band) + 24px), #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
+  mask-image: linear-gradient(to bottom, transparent var(--transcript-band), #000 calc(var(--transcript-band) + 24px), #000 calc(100% - var(--transcript-fade-bottom, 0px)), transparent) !important;
 }
 
 /* ── Workspace strip · accessibility ───────────────────────────────────── */
