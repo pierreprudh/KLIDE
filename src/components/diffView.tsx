@@ -17,7 +17,7 @@
 // its line anchor goes back to the host, which routes it to the running
 // agent. A selected line's edge marker turns accent (selection, not state).
 
-import { memo, useState, type ReactNode } from "react";
+import { memo, useLayoutEffect, useState, type ReactNode } from "react";
 import { structuredPatch } from "diff";
 import { ChevronIcon, OpenInEditorIcon } from "../icons";
 import { gitStatusMark } from "../gitStatusMark";
@@ -214,11 +214,14 @@ const COMPACT_GUTTER_WIDTH = 47;
  *  gutter is the click target. */
 const DiffCodeRow = memo(function DiffCodeRow({
   block,
+  row,
   selected = false,
   onGutterClick,
   compact = false,
 }: {
   block: DiffCodeBlock;
+  /** Its place among the blocks, for a host that looks for it. */
+  row: number;
   selected?: boolean;
   onGutterClick?: (e: React.MouseEvent) => void;
   compact?: boolean;
@@ -271,7 +274,7 @@ const DiffCodeRow = memo(function DiffCodeRow({
       <span style={{ userSelect: "none", textAlign: "center", color: toneColor }}>
         {block.tone === "add" ? "+" : block.tone === "del" ? "−" : ""}
       </span>
-      <span style={compact ? { whiteSpace: "pre-wrap", overflowWrap: "anywhere", paddingRight: 8 } : { whiteSpace: "pre", paddingRight: 16 }}>
+      <span data-diff-row={row} style={compact ? { whiteSpace: "pre-wrap", overflowWrap: "anywhere", paddingRight: 8 } : { whiteSpace: "pre", paddingRight: 16 }}>
         {hi && hi[0] < hi[1] ? (
           <>
             {code.slice(0, hi[0])}
@@ -325,6 +328,10 @@ export function DiffStat({ additions, deletions }: { additions: number; deletion
   );
 }
 
+/** A row to draw although its file is folded or it lies past `limit`. A new
+ *  object each time it is asked for. */
+export type DiffReveal = { row: number };
+
 export type FileCount = { status: string; additions: number; deletions: number };
 
 type DiffViewProps = {
@@ -356,12 +363,13 @@ type DiffViewProps = {
    *  the top of the host's scroller as a rounded card top, and this colour
    *  fills its corners so rows scrolling under don't show through. */
   stickyBackdrop?: string;
+  reveal?: DiffReveal | null;
 };
 
 /** The renderer over parseDiffBlocks output: collapsible file headers, quiet
  *  hunk bands, tinted code rows, and a "show full diff" tail past `limit`.
  *  Collapse/expand state lives here — remount with a `key` to reset it. */
-export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment, commentActionLabel, onOpenFile, inset = true, flush = false, compact = false, stickyBackdrop }: DiffViewProps) {
+export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment, commentActionLabel, onOpenFile, inset = true, flush = false, compact = false, stickyBackdrop, reveal }: DiffViewProps) {
   const [showFullDiff, setShowFullDiff] = useState(false);
   const sticky = stickyBackdrop != null;
   const [collapsedFiles, setCollapsedFiles] = useState<Set<string>>(new Set());
@@ -376,6 +384,14 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
       return next;
     });
   };
+  useLayoutEffect(() => {
+    if (!reveal) return;
+    if (reveal.row >= limit) setShowFullDiff(true);
+    const path = blocks[reveal.row]?.kind === "file" ? null : fileOfBlock(blocks, reveal.row);
+    if (path !== null) setCollapsedFiles(folded => folded.has(path) ? new Set([...folded].filter(other => other !== path)) : folded);
+    // Only when asked: folding the file again afterwards stays folded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal]);
   const visible = showFullDiff ? blocks : blocks.slice(0, limit);
   const hidden = blocks.length - visible.length;
 
@@ -439,7 +455,7 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
           <span />
           <span style={{ gridColumn: compact ? "span 1" : "span 2", textAlign: "center", userSelect: "none", letterSpacing: "2px", borderRight: "var(--hairline)" }}>···</span>
           <span />
-          <span style={{ whiteSpace: "pre", overflow: "hidden", textOverflow: "ellipsis" }}>{block.text}</span>
+          <span data-diff-row={i} style={{ whiteSpace: "pre", overflow: "hidden", textOverflow: "ellipsis" }}>{block.text}</span>
         </div>
       );
       return;
@@ -449,6 +465,7 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
       <DiffCodeRow
         key={i}
         block={block}
+        row={i}
         selected={selected}
         onGutterClick={onLineComment ? gutterClick(i) : undefined}
         compact={compact}
@@ -545,7 +562,7 @@ export function DiffView({ blocks, limit, fileCounts, imageDiffs, onLineComment,
                 }}
               >
                 <span style={{ display: "inline-flex", flexShrink: 0 }}><FileTypeIcon name={card.path.split("/").pop() ?? card.path} size={14} /></span>
-                <span title={mark?.title} style={{ color: mark?.color ?? "var(--fg-strong)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <span data-diff-row={card.key} title={mark?.title} style={{ color: mark?.color ?? "var(--fg-strong)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {card.path}
                 </span>
                 <span style={{ flex: 1 }} />

@@ -10,6 +10,13 @@
 
 .klide-pr-scroll { position: absolute; inset: 44px 0 0; overflow: auto; overscroll-behavior: contain; user-select: text; container-type: inline-size; }
 .klide-pr-scroll[hidden] { display: none; }
+.klide-pr-scroll:focus { outline: none; }
+/* While finding, the bar has a row of its own and the line moves below it. */
+.klide-pr-scroll[data-finding] { top: 90px; }
+.klide-preview-bar.klide-pr-bar[data-finding] { height: 90px; padding-bottom: 46px; }
+/* The soft mark is lost on the red and green of a changed line. */
+.klide-pr-diff [data-diff-row]::highlight(klide-conversation-match),
+.klide-pr-diff [data-diff-row] *::highlight(klide-conversation-match) { background-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .klide-pr-page {
   box-sizing: border-box;
   max-width: 900px;

@@ -3,7 +3,7 @@
 // and never changes the code itself. What needs work goes to the conversation's
 // agent as a turn you can see; what is yours to decide (ready, merge, a
 // comment) is a button here.
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type UIEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject, type UIEvent } from "react";
 import { confirmAction } from "../../confirmAction";
 import { errMessage } from "../../errors";
 import { openExternal } from "../../externalLink";
@@ -16,10 +16,12 @@ import { notify } from "../../toast";
 import { parseRemotePatch } from "../ai/remoteChanges";
 import { ContextMenu } from "../ContextMenu";
 import { PaneFrame, usePaneFrame, type PanePlace } from "../design/PaneFrame";
-import { DiffView } from "../diffView";
+import { DiffView, type DiffReveal } from "../diffView";
+import { useFindBar } from "../FindBar";
 import { SegmentedTabs } from "../SegmentedTabs";
 import { SiteIcon } from "../siteIcon";
 import { GithubMarkdown } from "./GithubMarkdown";
+import { PrFind } from "./PrFind";
 import { GhAvatar, PR_STATUS, PRActivity } from "./prParts";
 import "./prPane.css";
 
@@ -49,6 +51,10 @@ export function PrPane({ workspaceRoot, pr, agent = "Kit", onSend, onTitle, open
     const now = e.currentTarget.scrollTop > 0;
     setUnder(before => before[which] === now ? before : { ...before, [which]: now });
   };
+  const changes = useChanges(workspaceRoot, pr, detail?.headSha, open && view === "changes");
+  const [reveal, setReveal] = useState<DiffReveal | null>(null);
+  const card = useRef<HTMLDivElement>(null), page = useRef<HTMLDivElement>(null), diff = useRef<HTMLDivElement>(null);
+  const bar = useFind(open, !!detail, card, view === "overview" ? page : diff);
   const url = pullRequestUrl(pr);
   const title = detail?.title;
   const say = useRef(onTitle);
@@ -92,8 +98,8 @@ export function PrPane({ workspaceRoot, pr, agent = "Kit", onSend, onTitle, open
   const ready = !!detail && prTakesMerge(detail);
 
   return (
-    <PaneFrame pane={pane} label={`Pull request #${pr.number}`} open={open} behind={place.behind} swap={place.swap} tabs={place.tabs}>
-      <div className="klide-preview-bar klide-pr-bar" data-under={under[view] || undefined}>
+    <PaneFrame pane={pane} label={`Pull request #${pr.number}`} open={open} behind={place.behind} swap={place.swap} tabs={place.tabs} card={card}>
+      <div className="klide-preview-bar klide-pr-bar" data-under={under[view] || undefined} data-finding={bar.open || undefined}>
         <SegmentedTabs value={view} onChange={setView} margin="0" options={[
           { id: "overview", label: "Overview" },
           { id: "changes", label: <>Changes{detail && <span className="klide-pr-lines"><b>+{detail.additions}</b> <i>−{detail.deletions}</i></span>}</> },
@@ -122,7 +128,8 @@ export function PrPane({ workspaceRoot, pr, agent = "Kit", onSend, onTitle, open
           <button type="button" className="klide-button klide-button-secondary" onClick={() => void reload()}>Try again</button>
         </div> : <div className="klide-preview-empty" data-late role="status">Reading #{pr.number}</div>}
       </div> : <>
-        <div className="klide-pr-scroll" hidden={view !== "overview"} onScroll={slid("overview")}>
+        <PrFind bar={bar} view={view} page={page} diff={diff} blocks={changes.patch?.blocks ?? null} reading={!changes.diff} onRow={setReveal} />
+        <div ref={page} tabIndex={-1} className="klide-pr-scroll" data-finding={bar.open || undefined} hidden={view !== "overview"} onScroll={slid("overview")}>
           <article className="klide-pr-page">
             <header>
               <h1>{detail.title}</h1>
@@ -139,7 +146,9 @@ export function PrPane({ workspaceRoot, pr, agent = "Kit", onSend, onTitle, open
             </div>
           </article>
         </div>
-        <Changes shown={view === "changes"} onScroll={slid("changes")} live={open} root={workspaceRoot} pr={pr} detail={detail} agent={agent} narrow={pane.width < 620} onAsk={ask} />
+        <div ref={diff} tabIndex={-1} className="klide-pr-scroll" data-finding={bar.open || undefined} hidden={view !== "changes"} onScroll={slid("changes")}>
+          <Changes read={changes} reveal={reveal} pr={pr} detail={detail} agent={agent} narrow={pane.width < 620} onAsk={ask} />
+        </div>
       </>}
     </PaneFrame>
   );
@@ -273,14 +282,57 @@ function Comment({ onSend, busy }: { onSend: (body: string) => Promise<boolean>;
   </form>;
 }
 
+/** ⌘F is the pull request's while it is where you last were: opened, clicked or
+ *  typed in. A click in the conversation gives it back to the conversation. */
+function useFind(open: boolean, ready: boolean, card: RefObject<HTMLDivElement | null>, scroller: RefObject<HTMLDivElement | null>) {
+  const bar = useFindBar(useCallback(() => {}, []));
+  const now = useRef({ bar, scroller, ready });
+  useLayoutEffect(() => { now.current = { bar, scroller, ready }; });
+  // The bar takes its own row, so nothing is found underneath it. The text
+  // stays where it was, unless there is nothing above it to give.
+  const was = useRef(false);
+  useLayoutEffect(() => {
+    if (was.current === bar.open) return;
+    was.current = bar.open;
+    const page = scroller.current;
+    if (page && page.scrollTop > 0) page.scrollTop += bar.open ? FIND_ROW : -FIND_ROW;
+  }, [bar.open, scroller]);
+  useEffect(() => {
+    if (!open) return;
+    let here = true;
+    const pane = () => card.current?.closest("aside");
+    const moved = (e: Event) => { here = !!pane()?.contains(e.target as Node); };
+    const key = (e: KeyboardEvent) => {
+      const { bar, scroller, ready } = now.current;
+      if (!here || !ready) return;
+      const typing = (e.target as HTMLElement).closest?.("textarea");
+      if (e.key === "Escape" && !typing ? bar.dismiss() : (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === "Escape") return;
+        // Closing the bar leaves the keys with the page it was opened on.
+        if (!pane()?.contains(document.activeElement)) scroller.current?.focus({ preventScroll: true });
+        bar.find();
+      }
+    };
+    window.addEventListener("pointerdown", moved, true);
+    window.addEventListener("focusin", moved, true);
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("pointerdown", moved, true);
+      window.removeEventListener("focusin", moved, true);
+      window.removeEventListener("keydown", key, true);
+    };
+  }, [open, card]);
+  return bar;
+}
+const FIND_ROW = 46;
+
 /** The diff, read when first asked for and again when the branch moved. */
-function Changes({ shown, onScroll, live, root, pr: { repo, number }, detail, agent, narrow, onAsk }: {
-  shown: boolean; onScroll: (e: UIEvent<HTMLElement>) => void; live: boolean; root: string; pr: PullRequestRef; detail: PullRequestDetails; agent: string; narrow: boolean; onAsk: (task: string) => void;
-}) {
+function useChanges(root: string, { repo, number }: PullRequestRef, head: string | undefined, on: boolean) {
   const [diff, setDiff] = useState<{ head: string; text: string } | { head: string; error: string } | null>(null);
   const [tries, setTries] = useState(0);
-  const head = detail.headSha;
-  const wanted = shown && live && diff?.head !== head;
+  const wanted = on && head !== undefined && diff?.head !== head;
   useEffect(() => {
     if (!wanted) return;
     let over = false;
@@ -291,17 +343,21 @@ function Changes({ shown, onScroll, live, root, pr: { repo, number }, detail, ag
   }, [wanted, root, number, repo, head, tries]);
   const text = diff && "text" in diff ? diff.text : null;
   const patch = useMemo(() => text === null ? null : parseRemotePatch(text), [text]);
+  return { diff, patch, retry: () => { setDiff(null); setTries(tries + 1); } };
+}
+
+function Changes({ read: { diff, patch, retry }, reveal, pr: { repo, number }, detail, agent, narrow, onAsk }: {
+  read: ReturnType<typeof useChanges>; reveal: DiffReveal | null; pr: PullRequestRef; detail: PullRequestDetails; agent: string; narrow: boolean; onAsk: (task: string) => void;
+}) {
   const named = { repo, number, headRef: detail.headRef, baseRef: detail.baseRef };
-  return <div className="klide-pr-scroll" hidden={!shown} onScroll={onScroll}>
-    {patch && patch.blocks.length > 0 ? <div className="klide-pr-diff">
-      <DiffView key={diff!.head} blocks={patch.blocks} limit={1500} fileCounts={patch.counts} inset={false} flush compact={narrow} stickyBackdrop="var(--bg-elevated)"
-        commentActionLabel={`Send to ${agent}`} onLineComment={comment => onAsk(lineCommentTask(named, comment))} />
-    </div> : <div className="klide-pr-none"><div className="klide-preview-empty" data-late={!diff || undefined}>
-      {!diff ? "Reading the changes" : "error" in diff ? <>
-        <b>Could not read the changes</b><p>{diff.error}</p>
-        <button type="button" className="klide-button klide-button-secondary" onClick={() => { setDiff(null); setTries(tries + 1); }}>Try again</button>
-        <button type="button" className="klide-button klide-button-subtle" onClick={() => void openExternal(`${pullRequestUrl({ repo, number })}/files`)}>Open on GitHub</button>
-      </> : "No changes in this pull request"}
-    </div></div>}
-  </div>;
+  return patch && patch.blocks.length > 0 ? <div className="klide-pr-diff">
+    <DiffView key={diff!.head} blocks={patch.blocks} limit={1500} fileCounts={patch.counts} inset={false} flush compact={narrow} stickyBackdrop="var(--bg-elevated)" reveal={reveal}
+      commentActionLabel={`Send to ${agent}`} onLineComment={comment => onAsk(lineCommentTask(named, comment))} />
+  </div> : <div className="klide-pr-none"><div className="klide-preview-empty" data-late={!diff || undefined}>
+    {!diff ? "Reading the changes" : "error" in diff ? <>
+      <b>Could not read the changes</b><p>{diff.error}</p>
+      <button type="button" className="klide-button klide-button-secondary" onClick={retry}>Try again</button>
+      <button type="button" className="klide-button klide-button-subtle" onClick={() => void openExternal(`${pullRequestUrl({ repo, number })}/files`)}>Open on GitHub</button>
+    </> : "No changes in this pull request"}
+  </div></div>;
 }

@@ -66,6 +66,15 @@ new file mode 100644
 +});
 `;
 
+/** `&long=1`: more lines than the diff draws at first. */
+const LONG = `diff --git a/src/days.ts b/src/days.ts
+new file mode 100644
+--- /dev/null
++++ b/src/days.ts
+@@ -0,0 +1,1800 @@
+${Array.from({ length: 1800 }, (_, i) => `+export const day${i + 1} = ${i + 1};`).join("\n")}
+`;
+
 export function pullRequestCommand(kind: string, command: string, args: Record<string, unknown>): unknown {
   const said = document.body.dataset;
   const merged = kind === "merged" || said.prMerged, draft = kind === "draft" && !said.prReady;
@@ -99,7 +108,7 @@ export function pullRequestCommand(kind: string, command: string, args: Record<s
       { author: "octocat", body: "Does the line keep its weight when the chart shrinks? `stroke-width` scales with the `viewBox`.", createdAtMs: ago(30) },
     ] }],
   };
-  if (command === "git_pr_diff") return DIFF;
+  if (command === "git_pr_diff") return new URLSearchParams(location.search).has("long") ? DIFF + LONG : DIFF;
   if (command === "git_pr_ready") { said.prReady = "1"; return null; }
   if (command === "git_pr_comment") { said.prComment = String(args.body); return null; }
   if (command === "git_pr_merge") { said.prMerged = String(args.head); return ""; }
