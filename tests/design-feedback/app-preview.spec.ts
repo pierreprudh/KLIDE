@@ -254,6 +254,9 @@ test("the preview and the conversation move as one", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto(demo);
   await expect(page.locator(frame)).toBeVisible();
+  // The page's own slide-in first: a click in the middle of it starts the two from different places.
+  await expect.poll(() => page.evaluate(() => [document.querySelector(".klide-focus-main")!, document.querySelector(".klide-preview-pane")!]
+    .flatMap(el => el.getAnimations()).filter(a => a.playState !== "finished").length + Number(document.documentElement.matches("[data-preview-glide]")))).toBe(0);
   const follow = (leaves: boolean) => page.evaluate(leaves => new Promise<{ card: number; pane: number }[]>(done => {
     const seen: { card: number; pane: number }[] = [], from = performance.now();
     const look = () => {
