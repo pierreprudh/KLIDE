@@ -7,10 +7,11 @@ ignore = [
   # up memory or cut a program off from D-Bus. No Klide build contains them:
   # they are in Cargo.lock through an optional part of `keyring` 3 that we do
   # not turn on (`cargo tree -i zbus@4.4.0 --target all --all-features` is
-  # empty). Linux builds do contain zbus 5: at 5.19.2, with zvariant 5.15.2, it
-  # has the fixes for all three.
+  # empty). Linux builds do contain zbus 5: at 5.19.3, with zvariant 5.15.2, it
+  # has the fixes for all four.
   # Remove once `keyring` no longer brings zbus 4 into Cargo.lock.
   "RUSTSEC-2026-0724",
   "RUSTSEC-2026-0740",
   "RUSTSEC-2026-0741",
+  "RUSTSEC-2026-0752",
 ]
