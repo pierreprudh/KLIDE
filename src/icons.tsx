@@ -51,7 +51,6 @@ import { LockSimple } from "@phosphor-icons/react/dist/csr/LockSimple";
 import { ShieldCheck } from "@phosphor-icons/react/dist/csr/ShieldCheck";
 import { ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown";
-import { Browser } from "@phosphor-icons/react/dist/csr/Browser";
 import { Browsers } from "@phosphor-icons/react/dist/csr/Browsers";
 import { PencilRuler } from "@phosphor-icons/react/dist/csr/PencilRuler";
 import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
@@ -502,7 +501,15 @@ export function UndoIcon(p: GlyphProps) { return <Icon as={ArrowUUpLeft} {...p} 
 
 /** Design mode's three tools: change an element, comment on it, use the page. */
 /** The running app, beside the conversation. */
-export function PreviewIcon(p: GlyphProps) { return <Icon as={Browser} {...p} />; }
+/** The sidebar icon's own frame with a bar across the top, so the two read as a pair. */
+export function PreviewIcon({ size = RAIL_ICON_SIZE, className, style }: GlyphProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.3" className={className} style={style} aria-hidden="true" focusable="false">
+      <rect x="2.5" y="3.25" width="15" height="13.5" rx="2.75" />
+      <path d="M2.5 7.5H17.5" />
+    </svg>
+  );
+}
 /** A pane that takes its neighbour's place, and gives it back. */
 export function PaneExpandIcon({ expanded = false, ...p }: GlyphProps & { expanded?: boolean }) { return <Icon as={expanded ? CornersIn : CornersOut} {...p} />; }
 /** Design mode: change the running app by pointing at it. */

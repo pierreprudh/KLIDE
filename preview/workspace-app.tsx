@@ -6,6 +6,7 @@
 // ?readme shows the made-up projects of the README pictures (readmeScene.ts); ?group=projects|agent sorts the sidebar.
 // ?ide opens the editor view.
 // ?pr=draft|open|conflict|merged|error gives the first conversation a pull request (pullRequestScene.ts).
+// ?corner fills the right column of every conversation: a plan, a GitHub watcher, a result and a drawing. ?corner=passed finishes the checks and the plan; ?corner=failed fails a check.
 import { StrictMode } from "react";
 import ReactDOM from "react-dom/client";
 import { mockIPC } from "@tauri-apps/api/mocks";
@@ -42,10 +43,14 @@ const msgsFor = (title: string) => pr && title === "Workspace view" ? [
 ] : params.has("preview") ? [
   { role: "user", content: "Build a responsive overview for the analytics page." },
   { role: "assistant", content: "The overview is ready. Try switching the chart between visitors and page views, then check the layout at phone width." },
+] : corner ? [
+  { role: "user", content: "Split the login check out of App.tsx and open a pull request." },
+  { role: "assistant", content: "The login check has its own file now, and the pull request is open. App.tsx only asks whether someone is signed in.\n\nThe order of the checks did not change: a saved session first, then the Keychain, then the sign-in window. A session that expired while the Mac slept is refreshed once before the window opens.\n\n```svg\n<svg viewBox=\"0 0 680 120\" xmlns=\"http://www.w3.org/2000/svg\" font-family=\"var(--font-ui)\" font-size=\"14\"><rect x=\"10\" y=\"25\" width=\"190\" height=\"70\" rx=\"8\" fill=\"var(--viz-surface)\" stroke=\"var(--viz-line)\"/><text x=\"105\" y=\"65\" text-anchor=\"middle\" fill=\"var(--viz-ink)\">Saved session</text><rect x=\"245\" y=\"25\" width=\"190\" height=\"70\" rx=\"8\" fill=\"var(--viz-surface)\" stroke=\"var(--viz-line)\"/><text x=\"340\" y=\"65\" text-anchor=\"middle\" fill=\"var(--viz-ink)\">Keychain</text><rect x=\"480\" y=\"25\" width=\"190\" height=\"70\" rx=\"8\" fill=\"var(--viz-surface)\" stroke=\"var(--viz-line)\"/><text x=\"575\" y=\"65\" text-anchor=\"middle\" fill=\"var(--viz-ink)\">Sign-in window</text><path d=\"M200 60 H245 M435 60 H480\" stroke=\"var(--viz-line)\" fill=\"none\"/></svg>\n```\n" },
 ] : N ? Array.from({ length: N }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: i ? body(i, title) : title })) : [{ role: "user", content: title }];
 // ?result=1 ends every conversation with a run's result, for the corner it goes to.
-const result = params.has("result") ? [{ role: "system", content: "", completion: {
-  runId: "r1", completedAt: now, outcome: "Done", files: ["src/App.tsx", "src/chart.css"], commands: [{ id: "t", label: "npm test", status: "passed" }], warnings: [],
+const corner = params.has("corner"), passed = params.get("corner") === "passed", failed = params.get("corner") === "failed";
+const result = params.has("result") || corner ? [{ role: "system", content: "", completion: {
+  runId: "r1", completedAt: now, outcome: "Done", files: corner ? ["src/App.tsx", "src/auth.ts"] : ["src/App.tsx", "src/chart.css"], commands: [{ id: "t", label: "npm test", status: "passed" }], warnings: [],
 } }] : [];
 localStorage.clear();
 localStorage.setItem("klide-conversations", JSON.stringify(RUNS.map(([id, cwd, title, provider, model, ago]) => ({
@@ -112,6 +117,14 @@ mockIPC((command, args) => {
       const { url } = args as { url: string };
       return { origin: location.origin, url: params.has("several") ? sample + (url.includes(":6006") ? "?storybook" : "") : url, token: "__KLIDE_TOKEN__" };
     }
+  }
+  if (corner) {
+    if (command === "read_text_file" && String((args as { path: string }).path).includes(".agents/todos/")) return JSON.stringify({ next_id: 5, todos: [
+      ["Read how App.tsx signs in", true], ["Move the check to src/auth.ts", true], ["Test an expired session", true], ["Open the pull request", passed],
+    ].map(([text, done], i) => ({ id: String(i + 1), text, done, created_at: now - 9 * m, updated_at: now - (6 - i) * m })), events: [] });
+    if (command === "agent_list_observers") return [{ id: "sh1", command: "gh run watch 1", githubWatch: { runId: 1, repo: null }, status: { state: "running" }, startedMs: now - 2 * m, endedMs: null, notifyOnExit: true }];
+    if (command === "agent_observer_github") return { runId: 1, attempt: 1, url: "https://github.com/o/r/actions/runs/1", status: passed || failed ? "completed" : "in_progress", conclusion: passed ? "success" : failed ? "failure" : null, headSha: "abc", prHeadSha: "abc", prNumber: 120, prUrl: "https://github.com/o/r/pull/120", prState: passed ? "merged" : "open", repo: "o/r", localRepo: "o/r", cwd: KIDE, jobs: [{ name: "Frontend", status: "completed", conclusion: "success" }, { name: failed ? "Rust (macos-latest, release)" : "Rust", status: passed || failed ? "completed" : "in_progress", conclusion: passed ? "success" : failed ? "failure" : null }] };
+    if (command === "agent_list_checkpoints") return [["src/App.tsx", "a\nb\nc\nd\n", "a\nb\nx\n"], ["src/auth.ts", "", "one\ntwo\nthree\nfour\nfive\n"]].map(([path, oldContent, newContent], i) => ({ toolCallId: `t${i}`, path, oldContent, newContent, isCreate: !oldContent, workspaceRoot: KIDE, ts: now }));
   }
   if (command === "agent_run_document_references" || command === "agent_worker_statuses") return [];
   if (command === "app_user_info") return { username: "Pierre", hostname: "MacBook-Pro" };

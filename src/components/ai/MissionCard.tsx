@@ -499,12 +499,12 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
   const compact = variant === "sidebar" && gates.length === 0 && (!completed || !expanded);
   const detailsToggle = variant === "sidebar" && completed && gates.length === 0 ? <button type="button" aria-label={compact ? "Expand Mission details" : "Compact Mission"} aria-expanded={!compact} title={compact ? "Expand Mission details" : "Compact Mission"} onClick={() => setExpanded(!expanded)} style={{ marginLeft: "auto", flexShrink: 0, display: "grid", placeItems: "center", width: 24, height: 24, padding: 0, border: 0, background: "transparent", color: "var(--fg-dim)", cursor: "default" }}><ChevronIcon size={14} open={!compact} /></button> : undefined;
   if (compact) return <Frame title={bundle.mission.title} variant={variant} action={detailsToggle}>
-    <div style={{ padding: "0 14px 12px", display: "grid", gap: 10 }}>
+    <div style={{ padding: "2px 10px 6px 38px", display: "grid", gap: 8 }}>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
-        <Line dim>{view.terminal?.event.type === "mission_parked" ? "Parked" : completed ? "Completed" : view.approved ? "Running" : "Draft"}</Line>
-        <Line dim>{view.done}/{total}</Line>
+        <Line>{view.terminal?.event.type === "mission_parked" ? "Parked" : completed ? "Completed" : view.approved ? "Running" : "Draft"}</Line>
+        <Line>{view.done} of {total}</Line>
       </div>
-      {view.terminal?.event.type === "mission_parked" && <Line dim>{view.terminal.event.reason}</Line>}
+      {view.terminal?.event.type === "mission_parked" && <Line>{view.terminal.event.reason}</Line>}
       <div role="progressbar" aria-label="Mission progress" aria-valuenow={view.done} aria-valuemin={0} aria-valuemax={Math.max(total, 1)} style={{ height: 2, borderRadius: 2, overflow: "hidden", background: "var(--border)" }}>
         <div style={{ width: `${view.done / Math.max(total, 1) * 100}%`, height: "100%", borderRadius: 2, background: "var(--accent)", opacity: 0.5, transition: "width var(--motion-med) var(--ease-out)" }} />
       </div>
@@ -514,7 +514,7 @@ function MissionCardBody({ receipt, workspaceRoot, onOpenRun, variant = "convers
             other.dispatch?.provider === task.dispatch?.provider && other.dispatch?.model === task.dispatch?.model
           ) === position).map(task => <RouteMark key={task.id} route={task.dispatch} size={14} onOpen={() => setExpanded(true)} />)}
         </div>
-        {completed ? <button className="github-observer-action" style={{ fontSize: 11, flexShrink: 0 }} onClick={() => setExpanded(true)}>View report</button> : !view.approved ? <Line dim>Awaiting approval in chat</Line> : null}
+        {completed ? <button className="github-observer-action" style={{ flexShrink: 0 }} onClick={() => setExpanded(true)}>View report</button> : !view.approved ? <Line>Awaiting approval in chat</Line> : null}
       </div>
     </div>
   </Frame>;
@@ -768,11 +768,11 @@ function Frame({ title, children, action, variant = "conversation", draft = fals
   return (
     <section
       aria-label={draft ? "Proposed Mission" : "Mission"}
-      style={{ margin: sidebar ? 0 : "10px 0 6px", border: sidebar ? "var(--hairline-composer)" : "var(--hairline)", borderRadius: sidebar ? "var(--radius-xl)" : "var(--radius-2xl)", background: sidebar ? "var(--composer-glass)" : "var(--bg-elevated)", backdropFilter: sidebar ? "var(--composer-blur)" : undefined, WebkitBackdropFilter: sidebar ? "var(--composer-blur)" : undefined, overflow: "hidden", minWidth: 0 }}
+      style={{ margin: sidebar ? 0 : "10px 0 6px", border: sidebar ? 0 : "var(--hairline)", borderRadius: sidebar ? 0 : "var(--radius-2xl)", background: sidebar ? "transparent" : "var(--bg-elevated)", overflow: "hidden", minWidth: 0 }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: sidebar ? "10px 14px" : "14px 14px 8px", minWidth: 0 }}>
-        {sidebar && <MissionWorkflowIcon size={18} />}
-        <span style={{ fontSize: sidebar ? 13 : 14, fontWeight: 600, color: "var(--fg-strong)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{title}</span>
+      <div style={{ display: "flex", alignItems: "center", gap: sidebar ? 12 : 10, minHeight: sidebar ? 36 : undefined, padding: sidebar ? "0 10px" : "14px 14px 8px", minWidth: 0 }}>
+        {sidebar && <MissionWorkflowIcon size={16} style={{ flexShrink: 0, color: "var(--fg-subtle)" }} />}
+        <span style={{ fontSize: sidebar ? 13 : 14, fontWeight: sidebar ? 500 : 600, color: "var(--fg-strong)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{title}</span>
         {!sidebar && draft && <span style={{ marginLeft: "auto", flexShrink: 0, fontSize: 12, color: "var(--fg-dim)" }}>Proposed</span>}
         {action}
       </div>

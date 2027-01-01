@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { commandStatusSummary, completionDocumentCount, completionDocuments, hasCompletionReview, isCommandHistory, netFileChanges, type RunCompletion } from "../../agent/completion";
 import type { CheckpointEntry } from "../../agent/types";
-import { DiffStat, DiffView, diffFromContents, type DiffBlock } from "../diffView";
-import { DocumentAppMark, stackedDocumentMarks } from "../../documentAppLogo";
+import { DiffView, diffFromContents, type DiffBlock } from "../diffView";
+import { DocumentAppMark } from "../../documentAppLogo";
 import { artifactActionLabel, artifactPreview } from "../../artifacts";
 import { ChevronIcon, CloseIcon, DocumentIcon, ReviewIcon, UndoIcon } from "../../icons";
 import { gitStatusMarkForLetter } from "../../gitStatusMark";
@@ -37,11 +37,6 @@ type Props = {
   /** Too little room for the words: the entry keeps the mark and the count,
    *  and the label it drops moves to its tooltip and accessible name. */
   compact?: boolean;
-  /** The column around it is closed: the result shows as its mark and nothing
-   *  else, the way the plan folds. Clicking it opens the column (`onUnfold`),
-   *  which is a different act from opening the evidence. */
-  folded?: boolean;
-  onUnfold?: () => void;
   /** The run's file checkpoints, for the +/− counts and the in-place diff.
    *  Absent, the changed files are a plain list. */
   loadChanges?: (runId: string) => Promise<CheckpointEntry[]>;
@@ -116,7 +111,7 @@ function useFileDiffs(completion: RunCompletion, load?: (runId: string) => Promi
     }).catch(() => {});
     return () => { live = false; };
     // The loader is a fresh closure every render; the run is what identifies the data.
-  }, [completion.runId, completion.completedAt, completion.files.length, version]);
+  }, [completion.runId, completion.completedAt, completion.files.length, version, !load]);
   return diffs;
 }
 
@@ -313,12 +308,12 @@ function ArtifactThumb({ path, load }: { path: string; load?: (path: string) => 
 
 /** A quiet entry point. On the canvas the evidence opens inside the card, in
  *  the column the plan already lives in; in a transcript it opens as a sheet. */
-export function CompletionCard({ completion, disabled, onReview, onOpenArtifact, onPreviewArtifact, onOpenDesign, variant = "inline", compact = false, folded = false, onUnfold, loadChanges, revert, checkpointsVersion }: Props) {
+export function CompletionCard({ completion, disabled, onReview, onOpenArtifact, onPreviewArtifact, onOpenDesign, variant = "inline", compact = false, loadChanges, revert, checkpointsVersion }: Props) {
   const island = variant === "island";
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const id = useId();
-  const islandDiffs = useFileDiffs(completion, island && !folded ? loadChanges : undefined, checkpointsVersion);
+  const islandDiffs = useFileDiffs(completion, island ? loadChanges : undefined, checkpointsVersion);
 
   // The sheet is modal, so Escape closes it and focus goes back to the row
   // that opened it. The island is part of the page — Escape belongs to the
@@ -346,40 +341,6 @@ export function CompletionCard({ completion, disabled, onReview, onOpenArtifact,
   const spoken = [label, files, history ? commandStatusSummary(completion) : "", documentCount > 0 ? `${documentCount} document${documentCount === 1 ? "" : "s"}` : "", attention > 0 ? `${attention} item${attention === 1 ? "" : "s"} to review` : ""]
     .filter(Boolean).join(GAP);
 
-  // The run's mark is what it made: the documents' app marks as a stack — one
-  // disc for one document, two overlapping for two, three for three or more,
-  // and past that the count says how many more. PowerPoint, Excel, Word as
-  // pictures; the Markdown and HTML glyphs drawn. A run that only changed code
-  // keeps the review glass and its file count.
-  const documentPaths = completionDocuments(completion).map((artifact) => artifact.path);
-  const stack = stackedDocumentMarks(documentPaths);
-  const mark = stack.length > 0
-    ? (
-      <span className="klide-result-app-stack" aria-hidden="true">
-        {stack.map((path, index) => <span key={`${path}#${index}`} className="klide-result-app-disc"><DocumentAppMark path={path} size={16} /></span>)}
-      </span>
-    )
-    : <ReviewIcon size={15} />;
-  // Beyond the stack: the documents it could not show, or the changed files
-  // when there is no document at all.
-  const beyond = stack.length > 0 ? documentCount - stack.length : completion.files.length;
-  const count = beyond > 0 ? (stack.length > 0 ? `+${beyond}` : String(beyond)) : null;
-
-  if (island && folded) {
-    // Closed column: icons only. Same pill as the plan's reopen mark — icon
-    // and count, nothing else — and the same job: bring the column back.
-    return (
-      <div className="klide-result-entry" data-variant="island" data-folded="1">
-        <button type="button" className="klide-result-mark" onClick={onUnfold}
-          aria-label={`Open the side panel — ${spoken.toLowerCase()}`}
-          title="Open the side panel">
-          {mark}
-          {count && <span className="klide-result-meta">{count}</span>}
-        </button>
-      </div>
-    );
-  }
-
   if (island) {
     // The Git island's sibling: a header that names it and counts what is in
     // it, a hairline, and the recap rows — always there, nothing to open
@@ -404,13 +365,14 @@ export function CompletionCard({ completion, disabled, onReview, onOpenArtifact,
       documentCount > 0 ? `${documentCount} document${documentCount === 1 ? "" : "s"}` : "",
     ].filter(Boolean).join(GAP);
     return (
-      <div className="klide-result-entry" data-variant="island" data-open="1">
-        <section className="klide-result-island" data-open="1" aria-label={title}>
+      <div className="klide-result-entry klide-island-card" data-variant="island" data-open="1">
+        <section className="klide-result-island klide-island-surface" data-open="1" aria-label={title}>
           <div className="klide-result-island-header" title={spoken} data-attention={attention > 0 ? "1" : undefined}>
+            <span className="klide-sheet-mark">{documentCount > 0 && changed === 0 ? <DocumentIcon size={16} /> : <ReviewIcon size={16} />}</span>
             <span className="klide-result-island-title">{heading}</span>
             <span className="klide-result-island-spacer" />
             {recap && <span className="klide-result-meta">{recap}</span>}
-            {totals && <DiffStat additions={totals.add} deletions={totals.del} />}
+            {totals && <span className="klide-result-stat"><span className="klide-result-stat-add">+{totals.add}</span><span className="klide-result-stat-del">−{totals.del}</span></span>}
           </div>
           <div className="klide-result-island-panel" id={id}>
             <ResultEvidence completion={completion} disabled={disabled} onReview={onReview} diffs={islandDiffs}

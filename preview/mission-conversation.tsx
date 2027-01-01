@@ -5,6 +5,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource/atkinson-hyperlegible/400.css";
 import "../src/styles/tokens.css";
+import "../src/components/ai/islandColumn.css";
 import { MissionCard } from "../src/components/ai/MissionCard";
 import type { DurableMissionBundle, DurableMissionTaskDispatch } from "../src/agent/durableMissions";
 const route: DurableMissionTaskDispatch = { workerKind: "harness", provider: "ollama", model: "llama3.1:8b", requireDiffReview: true };
@@ -44,4 +45,4 @@ Object.assign(window, { __TAURI_INTERNALS__: { invoke: async (command: string, a
 } } });
 document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") ?? "dark";
 const sidePreview = new URLSearchParams(location.search).get("view") === "side";
-createRoot(document.getElementById("root")!).render(<main style={{ padding: 24, maxWidth: sidePreview ? 320 : 560, margin: "auto", fontFamily: "var(--font-ui)", color: "var(--fg-strong)" }}>{new URLSearchParams(location.search).get("view") === "form" ? <MissionTaskEditor task={bundle.tasks[0]} tasks={bundle.tasks} route={route} busy={false} onSave={async () => {}} onRoute={() => {}} onDirty={() => {}} /> : sidePreview ? <MissionLibrary workspaceRoot="/preview" coordinatorRunId="preview-planner" onOpenRun={(id) => alert(`Open worker: ${id}`)} /> : <MissionCard workspaceRoot="/preview" receipt={{ missionId: "preview", title: bundle.mission.title, route }} onOpenRun={(id) => alert(`Open worker: ${id}`)} />}</main>);
+createRoot(document.getElementById("root")!).render(<main style={{ padding: 24, maxWidth: sidePreview ? 320 : 560, margin: "auto", fontFamily: "var(--font-ui)", color: "var(--fg-strong)" }}>{new URLSearchParams(location.search).get("view") === "form" ? <MissionTaskEditor task={bundle.tasks[0]} tasks={bundle.tasks} route={route} busy={false} onSave={async () => {}} onRoute={() => {}} onDirty={() => {}} /> : sidePreview ? <div className="klide-island-column"><div className="klide-island-card klide-island-surface"><MissionLibrary workspaceRoot="/preview" coordinatorRunId="preview-planner" onOpenRun={(id) => alert(`Open worker: ${id}`)} /></div></div> : <MissionCard workspaceRoot="/preview" receipt={{ missionId: "preview", title: bundle.mission.title, route }} onOpenRun={(id) => alert(`Open worker: ${id}`)} />}</main>);

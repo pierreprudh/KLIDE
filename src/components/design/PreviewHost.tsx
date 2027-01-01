@@ -163,7 +163,7 @@ export function useConversationPreview(root: string | null | undefined, conversa
  *  result's, while the project has an app running. Open, the preview is a card,
  *  and the mark is gone until the card closes. */
 export function PreviewMark({ shown, onOpen }: { shown: boolean; onOpen: () => void }) {
-  return <PaneMark shown={shown} label="App preview" title="Show the running app (⌘⇧B)" onOpen={onOpen}><PreviewIcon size={15} /></PaneMark>;
+  return <PaneMark shown={shown} label="App preview" title="Show the running app (⌘⇧B)" onOpen={onOpen}><PreviewIcon size={17} /></PaneMark>;
 }
 
 /** The same for the open pull request this conversation worked on. */
@@ -171,13 +171,13 @@ export function PullRequestMark({ number, onOpen }: { number: number | null; onO
   // Leaving, it still says which one it was.
   const last = useRef(number);
   if (number !== null) last.current = number;
-  return <PaneMark shown={number !== null} label={`Pull request #${last.current}`} title={`Show pull request #${last.current}`} onOpen={onOpen}><PullRequestIcon size={15} /></PaneMark>;
+  return <PaneMark shown={number !== null} label={`Pull request #${last.current}`} title={`Show pull request #${last.current}`} onOpen={onOpen}><PullRequestIcon size={17} /></PaneMark>;
 }
 
 function PaneMark({ shown, label, title, onOpen, children }: { shown: boolean; label: string; title: string; onOpen: () => void; children: ReactNode }) {
   return (
     <div className="klide-preview-mark" data-shown={shown || undefined}>
-      <button type="button" className="klide-result-mark" aria-label={label} title={title} onClick={onOpen}>{children}</button>
+      <button type="button" className="klide-ws-icon" aria-label={label} title={title} onClick={onOpen}>{children}</button>
     </div>
   );
 }

@@ -254,6 +254,9 @@ test("the preview and the conversation move as one", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto(demo);
   await expect(page.locator(frame)).toBeVisible();
+  // The page's own slide-in first: a click in the middle of it starts the two from different places.
+  await expect.poll(() => page.evaluate(() => [document.querySelector(".klide-focus-main")!, document.querySelector(".klide-preview-pane")!]
+    .flatMap(el => el.getAnimations()).filter(a => a.playState !== "finished").length + Number(document.documentElement.matches("[data-preview-glide]")))).toBe(0);
   const follow = (leaves: boolean) => page.evaluate(leaves => new Promise<{ card: number; pane: number }[]>(done => {
     const seen: { card: number; pane: number }[] = [], from = performance.now();
     const look = () => {
@@ -365,33 +368,27 @@ test("closing the preview gives the strip back its place", async ({ page }) => {
 
 const corner = (page: Page) => page.evaluate(() => {
   const box = (q: string) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r && { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }; };
-  return { mark: box(".klide-preview-mark > [aria-label='App preview']")!, result: box(".klide-result-entry .klide-result-mark")!, card: box(".klide-focus-main")!, strip: box(".klide-ws-strip")!, composer: box("textarea")! };
+  return { mark: box(".klide-preview-mark > [aria-label='App preview']")!, panel: box("[data-side-panel-toggle]")!, card: box(".klide-focus-main")!, strip: box(".klide-ws-strip")!, composer: box("textarea")!, text: box("[data-conversation-message]")! };
 });
 
-test("the preview's mark is in the conversation's corner before it was ever opened", async ({ page }) => {
+test("the preview's button is in the conversation's corner before it was ever opened", async ({ page }) => {
   await page.goto("/preview/workspace-app.html?states=1&server=1");
   await page.locator(".klide-ws-tab > .klide-ws-run").first().click();
   await expect(mark(page)).toBeVisible();
   await expect(pane(page)).toHaveCount(0);
+  await expect.poll(async () => { const at = await corner(page); return [at.card.right - at.mark.right, at.mark.top - at.card.top].map(Math.round); }).toEqual([14, 8]);
   const at = await corner(page);
-  expect(at.mark.top - at.card.top).toBeCloseTo(16, 0);
-  expect(at.card.right - at.mark.right).toBeCloseTo(18, 0);
   // Nothing comes between the tabs and their card.
   expect(Math.abs(at.card.top - at.strip.bottom)).toBeLessThanOrEqual(1.5);
 });
 
-test("the mark lines up with the result's, and never sits on the text", async ({ page }) => {
+test("it stands beside the side panel's button, and neither sits on the text", async ({ page }) => {
   await page.goto("/preview/workspace-app.html?result=1&server=1");
-  await page.getByText("Workspace view", { exact: true }).first().click();
-  await page.getByRole("button", { name: "Close the side panel" }).click();
-  await expect.poll(async () => { const at = await corner(page); return at.result && [at.mark.right - at.result.right, at.result.top - at.mark.bottom].map(Math.round); }).toEqual([0, 10]);
-  // Alone in the corner, it moves the text only where the text would reach it.
-  await page.goto("/preview/workspace-app.html?server=1");
   await page.getByText("Workspace view", { exact: true }).first().click();
   await expect(mark(page)).toBeVisible();
   for (const width of [1440, 1100, 1000, 820]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect.poll(async () => { const at = await corner(page); return at.mark.left - at.composer.right; }, `${width}px wide`).toBeGreaterThan(8);
+    await expect.poll(async () => { const at = await corner(page); return [Math.round(at.panel.left - at.mark.right), Math.round(at.panel.top - at.mark.top), at.mark.left - at.text.right > 8 || at.text.top - at.mark.bottom > 8]; }, `${width}px wide`).toEqual([2, 0, true]);
   }
 });
 
@@ -399,19 +396,17 @@ test("the preview takes the side panel's place, and gives it back", async ({ pag
   await page.goto("/preview/workspace-app.html?preview=1&result=1");
   await expect(page.frameLocator(frame).getByText("12,486")).toBeVisible();
   const panel = page.getByRole("button", { name: "Close the side panel" }), folded = page.getByRole("button", { name: /^Open the side panel/ });
-  // No room for both: the panel waits as its mark and the chat stays readable.
+  // No room for both: the panel waits behind its button and the chat stays readable.
   await expect(folded).toBeVisible();
   await expect(panel).toHaveCount(0);
   await expect.poll(async () => (await corner(page)).composer.width).toBeGreaterThan(300);
-  await shut(page).click();
-  await expect(panel).toBeVisible();
-  await expect(folded).toHaveCount(0);
-  // Its mark brings it back too, and the preview steps aside with its page alive.
-  await mark(page).click();
+  // It opens over the conversation, and the preview stays where it is.
+  await folded.click();
+  await expect(page.locator(".klide-result-entry")).toBeVisible();
   await expect(pane(page)).toBeVisible();
   await page.frameLocator(frame).getByText("Page views").click();
-  await folded.click();
-  await expect(pane(page)).toHaveCount(0);
+  await expect(folded).toBeVisible();
+  await shut(page).click();
   await expect(panel).toBeVisible();
   await mark(page).click();
   await expect(page.frameLocator(frame).getByText("24,108")).toBeVisible();
@@ -432,8 +427,9 @@ test("with room for both, the side panel stays open beside the preview", async (
   await expect(page.getByRole("button", { name: "Close the side panel" })).toBeVisible();
 });
 
-// At 1440 and 1200 neither half has room for its panel beside 560px of text,
-// with or without a preview: the panels come back all the same.
+const REST: Record<number, number> = { 1800: 0, 1440: 0, 1200: 0 };
+// Each half keeps its own buttons, in its own corner. Only at 1800 do they have
+// room for their panels beside 560px of text, and none once the preview is open.
 for (const width of [1800, 1440, 1200]) test(`in a split ${width}px wide, both side panels make room for one preview`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   await page.goto("/preview/workspace-app.html?states=1&result=1&server=1");
@@ -443,23 +439,16 @@ for (const width of [1800, 1440, 1200]) test(`in a split ${width}px wide, both s
   await tabs.nth(1).click({ modifiers: ["Meta"] });
   await expect(mark(page)).toHaveCount(2);
   const panels = page.getByRole("button", { name: "Close the side panel" }), folded = page.getByRole("button", { name: /^Open the side panel/ });
-  await expect(panels).toHaveCount(2);
+  const atRest = async () => { await expect(panels).toHaveCount(REST[width]); await expect(folded).toHaveCount(2 - REST[width]); };
+  await atRest();
   await mark(page).first().click();
   await expect(folded).toHaveCount(2);
   // There is one place for a preview: the other half's takes it.
   await mark(page).click();
   await expect(pane(page)).toHaveCount(1);
   await expect(mark(page)).toHaveCount(1);
-  // Either one brings the panels back, and the preview steps aside.
-  await folded.last().click();
-  await expect(pane(page)).toHaveCount(0);
-  await expect(panels).toHaveCount(2);
-  // So does closing the preview itself.
-  await mark(page).first().click();
-  await expect(folded).toHaveCount(2);
   await shut(page).click();
-  await expect(panels).toHaveCount(2);
-  await expect(folded).toHaveCount(0);
+  await atRest();
 });
 
 test("the mark is there only while the app runs", async ({ page }) => {

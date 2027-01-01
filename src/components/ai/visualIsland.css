@@ -5,7 +5,9 @@
    second renderer. */
 /* Each figure is its own frame, with ground between neighbours, so two
    drawings read as two, not as one tall one. */
-.klide-visual-island-panel { display: flex; flex-direction: column; gap: 12px; padding: 12px 0 14px; }
+.klide-visual-island-panel { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 16px; }
+/* This header folds, so its line comes with the body (the rule under it). */
+.klide-result-entry[data-kind="visual"] .klide-result-island-header { border-bottom: 0; }
 /* The window is the height of what it holds. The result card gives ground to a
    short column and scrolls inside; a drawing is looked at, not read, so the
    column scrolls past it instead. */

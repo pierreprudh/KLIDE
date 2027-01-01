@@ -1,0 +1,152 @@
+/* The Focus conversation's side panel: what it is made of and how it moves. A
+   section (plan, Mission, GitHub, result, drawings) brings its content. */
+
+/* One sheet, beside the text or over it, built as Klide's menus are: rows inset
+   from the edge that lift in grey on 8px corners, a mark in the first column
+   and words in the second, and a soft line, short of the edges, between two
+   sections. At rest its only colour is what a diff added and removed. */
+.klide-island-column {
+  --row-pad: 10px;
+  --row-text: 38px; /* the pad, a 16px mark and 12px of air */
+  box-sizing: border-box;
+  max-height: calc(100% - 60px);
+  border: var(--hairline-panel);
+  border-radius: var(--radius-xl);
+  background: var(--bg-float);
+  box-shadow:
+    inset 0 1px 0 var(--panel-highlight),
+    0 1px 2px rgba(28, 28, 28, 0.04),
+    0 6px 16px -8px rgba(28, 28, 28, 0.08);
+}
+/* No room beside the text: the same sheet, floating over it. */
+.klide-island-column[data-over] {
+  max-height: calc(100% - 150px);
+  box-shadow: inset 0 1px 0 var(--panel-highlight), var(--panel-shadow);
+}
+.klide-island-surface {
+  position: relative;
+  /* The first line falls outside the sheet, which clips it. */
+  margin-top: calc(-1 * var(--line-w));
+  padding: 7px 6px !important;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent !important;
+}
+.klide-island-surface::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  border-top: var(--hairline-soft);
+  pointer-events: none;
+}
+
+/* A section's name, and what it counts at the far end. */
+.klide-island-column .klide-result-island .klide-result-island-header,
+.klide-sheet-github { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 0 var(--row-pad); border-bottom: 0; }
+.klide-island-column .klide-sheet-github { box-sizing: border-box; min-height: 50px; padding: 7px 16px !important; }
+.klide-island-column .klide-result-island-title { flex-shrink: 0; font-size: 13px; font-weight: 500; color: var(--fg-strong); }
+.klide-island-column .klide-result-island-header > svg:first-child,
+.klide-sheet-mark { flex-shrink: 0; display: grid; place-items: center; width: 16px; color: var(--fg-subtle); }
+.klide-sheet-github > svg:first-child { flex-shrink: 0; color: var(--fg-subtle) !important; }
+/* Figures are words here, not code. */
+.klide-island-column .klide-todo-island { --font-mono: var(--font-ui); scale: none; }
+.klide-sheet-figure,
+.klide-island-column .klide-todo-rest,
+.klide-island-column .klide-result-island .klide-result-stat,
+.klide-island-column .klide-result-island .klide-result-meta,
+.klide-island-column .klide-result-island .klide-result-fold-meta { font-family: var(--font-ui) !important; font-size: 12px !important; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--fg-subtle); white-space: nowrap; }
+
+/* Rows. */
+.klide-island-column .klide-todo-row-head,
+.klide-island-column .klide-result-island .klide-result-change,
+.klide-island-column .klide-result-island .klide-result-commands .klide-result-fold-summary { min-height: 30px; border-radius: var(--radius-lg); font-size: 13px; transition: background var(--motion-fast) var(--ease-out); }
+.klide-island-column .klide-todo-row-head:hover,
+.klide-island-column .klide-todo-row[data-open="1"] > .klide-todo-row-head,
+.klide-island-column .klide-result-island button.klide-result-change:hover,
+.klide-island-column .klide-result-island .klide-result-commands .klide-result-fold-summary:hover { background: var(--menu-row-hover); }
+.klide-island-column .klide-result-island .klide-result-body { padding: 0; }
+.klide-island-column .klide-result-island .klide-result-change,
+.klide-island-column .klide-result-island .klide-result-commands .klide-result-fold-summary { align-items: center; padding: 0 var(--row-pad) 0 var(--row-text); color: var(--fg); }
+/* A file on one line: its name in the text's ink, its folder a step behind. */
+.klide-island-column .klide-result-change > :first-child { display: flex; align-items: baseline; gap: 8px; }
+.klide-island-column .klide-file-row-name { flex-shrink: 0; max-width: 100%; color: var(--fg) !important; }
+.klide-island-column .klide-changed-file-folder { padding-left: 0; font-size: 12px; color: var(--fg-subtle); opacity: 1; }
+.klide-island-column .klide-result-island .klide-result-change .klide-result-file-go { margin-left: -6px; }
+.klide-island-column .klide-visual-island-panel { padding: 2px var(--row-pad) 6px; }
+.klide-island-column .klide-result-island-rule { display: none; }
+
+/* What can be done with the result: one button you can see, the rest quiet. */
+.klide-island-column .klide-result-island .klide-result-footer { justify-content: flex-start; gap: 2px; padding: 6px 0 5px var(--row-text); }
+.klide-island-column .klide-result-island .klide-result-footer button { height: 26px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius-lg); font-size: 12px; line-height: 1; white-space: nowrap; color: var(--fg-subtle); transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
+.klide-island-column .klide-result-island .klide-result-footer button:first-child { margin-right: 4px; border: var(--hairline); color: var(--fg-strong); }
+.klide-island-column .klide-result-island .klide-result-footer button:hover:not(:disabled) { background: var(--menu-row-hover); color: var(--fg-strong); }
+
+/* A status gives its place to what can be done about it, as the plan's count
+   does to its ×. */
+.klide-sheet-swap { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; justify-items: end; }
+.klide-sheet-swap > * { grid-area: 1 / 1; max-width: 100%; display: flex; align-items: center; transition: opacity var(--motion-med) var(--ease-out); }
+.klide-sheet-status { gap: 8px; min-width: 0; font-size: 12px; color: var(--fg-subtle); }
+.klide-sheet-status > * { flex-shrink: 0; white-space: nowrap; }
+.klide-sheet-status > .klide-sheet-figure { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: inherit; }
+.github-observer-failed .klide-sheet-status { color: var(--danger); }
+.klide-sheet-actions { gap: 2px; margin-right: -8px; opacity: 0; }
+.klide-sheet-actions > .github-observer-action { height: 26px; padding: 0 8px; border-radius: var(--radius-lg); white-space: nowrap; }
+.klide-sheet-actions > .github-observer-action:hover { background: var(--menu-row-hover); color: var(--fg-strong); }
+.klide-sheet-github:hover .klide-sheet-actions,
+.klide-sheet-github:focus-within .klide-sheet-actions { opacity: 1; }
+.klide-sheet-github:hover .klide-sheet-status,
+.klide-sheet-github:focus-within .klide-sheet-status { opacity: 0; }
+@media (hover: none) {
+  .klide-sheet-actions { opacity: 1; }
+  .klide-sheet-status { opacity: 0; }
+}
+
+/* The panel's button, and the app preview's, in the conversation's corner. */
+.klide-side-tools {
+  position: absolute;
+  z-index: 6;
+  top: 8px;
+  right: 14px;
+  display: flex;
+  gap: 2px;
+}
+.klide-side-tools .klide-ws-icon { border-radius: var(--radius-lg); color: var(--fg-subtle); transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out); }
+.klide-side-tools .klide-ws-icon:hover,
+.klide-side-tools .klide-ws-icon[aria-expanded="true"] { background: var(--menu-row-hover); color: var(--fg-strong); }
+.klide-side-tools .klide-preview-mark[data-shown] { width: 28px; height: 28px; }
+/* The half a split added has its own × in that corner. */
+.klide-focus-split-pane:has(> .klide-focus-split-close) .klide-side-tools { right: 40px; }
+/* Under the side question's band, when there is one. */
+.klide-btw-bar ~ :is(.klide-side-tools, .klide-island-column) { margin-top: 40px; }
+/* A failed check waits behind a closed panel: its button says so. */
+.klide-focus-ai-surface:has(.klide-island-column .klide-result-island-header[data-attention="1"]) [data-side-panel-toggle][aria-expanded="false"] { color: var(--warning); }
+
+/* Folded, the panel is only its button. */
+.klide-island-column[data-folded] { display: none !important; }
+
+/* Motion. The conversation slides aside over 420ms and the sheet drops out of
+   its button once it is most of the way there; over the text there is nothing
+   to wait for. Closing is the same gesture backwards. */
+.klide-island-column {
+  transform-origin: right top;
+  animation: klide-island-card-in 320ms var(--ease-soft) 90ms backwards;
+}
+.klide-island-column[data-over] { animation: klide-island-card-in 200ms var(--ease-soft); }
+.klide-island-column[data-folding] {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.97);
+  transition: opacity 130ms var(--ease-out), transform 160ms var(--ease-soft);
+}
+.klide-island-card { animation: klide-sheet-section-in 240ms var(--ease-out); }
+@keyframes klide-island-card-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.97); }
+}
+@keyframes klide-sheet-section-in {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .klide-island-card, .klide-island-column { animation: none !important; transition: none !important; }
+}
