@@ -310,6 +310,13 @@ export function prCheckSummary(checks: PullRequest["checks"]) {
   return { passed, total, summary, value, tone };
 }
 
+/** Whether GitHub would take a merge now. It says so itself: clean, or with only
+ *  optional checks unhappy. Still working it out, or a word not known here, is
+ *  not a yes. */
+export function prTakesMerge(detail: Pick<PullRequestDetails, "badge" | "mergeable" | "mergeState">): boolean {
+  return detail.badge === "open" && detail.mergeable === "MERGEABLE" && ["CLEAN", "UNSTABLE", "HAS_HOOKS"].includes(detail.mergeState);
+}
+
 export function prReadinessSignals(
   detail: Pick<PullRequestDetails, "mergeable" | "reviewDecision" | "checks"> & Partial<Pick<PullRequestDetails, "requestedReviewers">>,
 ): PrReadinessSignal[] {

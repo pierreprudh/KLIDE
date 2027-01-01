@@ -13,6 +13,7 @@ import {
   openPrInBrowserOutcome,
   prCounts,
   prReadinessSignals,
+  prTakesMerge,
   prCheckPresentation,
   prCheckSummary,
   pullOutcome,
@@ -102,6 +103,18 @@ describe("PR timeline merge", () => {
 
   it("handles an empty conversation", () => {
     expect(mergePrTimeline({ commits: [], commentThread: [] })).toEqual([]);
+  });
+});
+
+describe("whether GitHub would take a merge", () => {
+  const takes = (mergeState: string, mergeable = "MERGEABLE", badge: PullRequest["badge"] = "open") => prTakesMerge({ badge, mergeable, mergeState });
+  it("says yes only to GitHub's own yes", () => {
+    expect(["CLEAN", "UNSTABLE", "HAS_HOOKS"].map((s) => takes(s))).toEqual([true, true, true]);
+    expect(["BLOCKED", "BEHIND", "DIRTY", "UNKNOWN", "DRAFT", ""].map((s) => takes(s))).toEqual([false, false, false, false, false, false]);
+  });
+  it("waits while GitHub works it out, and for an open pull request", () => {
+    expect([takes("CLEAN", "UNKNOWN"), takes("CLEAN", "CONFLICTING")]).toEqual([false, false]);
+    expect((["draft", "merged", "closed"] as const).map((badge) => takes("CLEAN", "MERGEABLE", badge))).toEqual([false, false, false]);
   });
 });
 

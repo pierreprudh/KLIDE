@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { confirmAction } from "../../confirmAction";
 import { errMessage } from "../../errors";
 import { openExternal } from "../../externalLink";
-import { mergePrTimeline, prCheckPresentation, prCheckSummary } from "../../gitReview";
+import { mergePrTimeline, prCheckPresentation, prCheckSummary, prTakesMerge } from "../../gitReview";
 import { ChevronIcon, MoreIcon, PaneExpandIcon, PullRequestIcon } from "../../icons";
 import { gitPrComment, gitPrDiff, gitPrExtras, gitPrMerge, gitPrReady, gitPrView, type PrExtras, type PrMergeMethod, type PullRequestDetails } from "../../ipc/git";
 import { fixTask, lineCommentTask, pullRequestUrl, type PullRequestRef } from "../../pullRequest";
@@ -89,7 +89,7 @@ export function PrPane({ workspaceRoot, pr, agent = "Kit", onSend, onTitle, open
   // Without GitHub's word on it, the button stays: GitHub itself refuses.
   const mayMerge = extras?.canMerge ?? true, mayUpdate = extras?.canUpdate ?? true;
   // While GitHub would refuse, there is no button: the facts say why.
-  const ready = detail?.badge === "open" && detail.mergeable !== "CONFLICTING" && detail.mergeState !== "BLOCKED";
+  const ready = !!detail && prTakesMerge(detail);
 
   return (
     <PaneFrame pane={pane} label={`Pull request #${pr.number}`} open={open} behind={place.behind} swap={place.swap} tabs={place.tabs}>
@@ -167,7 +167,7 @@ function usePullRequest(root: string, { repo, number }: PullRequestRef, open: bo
 
   const detail = read?.detail ?? null;
   const settled = detail?.badge === "merged" || detail?.badge === "closed";
-  const working = !!detail && !settled && (prCheckSummary(detail.checks).tone === "quiet" || detail.mergeable === "UNKNOWN");
+  const working = !!detail && !settled && (prCheckSummary(detail.checks).tone === "quiet" || detail.mergeable === "UNKNOWN" || detail.mergeState === "UNKNOWN");
   useEffect(() => {
     if (!open) return;
     void reload();
@@ -193,7 +193,8 @@ function Facts({ detail, extras, agent, may, pr, onAsk }: {
   const live = detail.badge === "open" || detail.badge === "draft";
   const conflicts = live && detail.mergeable === "CONFLICTING";
   const waits = detail.badge !== "open" || conflicts ? null
-    : detail.mergeState === "BLOCKED" ? "Its rules are not met yet" : detail.mergeState === "BEHIND" ? `Behind ${detail.baseRef}` : null;
+    : detail.mergeState === "BLOCKED" ? "Its rules are not met yet" : detail.mergeState === "BEHIND" ? `Behind ${detail.baseRef}`
+    : detail.mergeable === "UNKNOWN" || detail.mergeState === "UNKNOWN" ? "GitHub is checking it" : null;
 
   const reviewers = [...new Set([...(detail.requestedReviewers ?? []), ...detail.reviewedBy])];
   const verdict = { APPROVED: "Approved", CHANGES_REQUESTED: "Changes requested" }[detail.reviewDecision] ?? (detail.requestedReviewers?.length ? "Waiting" : reviewers.length ? "Commented" : "Needs a review");
