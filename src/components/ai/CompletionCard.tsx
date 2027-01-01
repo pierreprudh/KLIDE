@@ -97,22 +97,29 @@ type FileDiff = { blocks: DiffBlock[]; added: number; removed: number; created: 
  *  file. Null while loading or when the host cannot read them; an accepted run
  *  has none left, and its files stay a plain list. */
 function useFileDiffs(completion: RunCompletion, load?: (runId: string) => Promise<CheckpointEntry[]>, version = 0): Map<string, FileDiff> | null {
-  const [diffs, setDiffs] = useState<Map<string, FileDiff> | null>(null);
+  const run = `${completion.runId}:${completion.completedAt}:${completion.files.length}`;
+  const read = `${run}:${version}`;
+  const [kept, setKept] = useState<{ run: string; read: string; diffs: Map<string, FileDiff> } | null>(null);
+  const fresh = kept?.read === read;
   useEffect(() => {
-    if (!load || completion.files.length === 0) return;
+    if (fresh || completion.files.length === 0) return;
+    // Behind a closed panel nothing is read, so counts that went out of date
+    // there are dropped rather than shown again when it opens.
+    if (!load) { setKept(null); return; }
     let live = true;
     void load(completion.runId).then((entries) => {
       if (!live) return;
-      const next = new Map<string, FileDiff>();
+      const diffs = new Map<string, FileDiff>();
       for (const change of netFileChanges(entries).values()) {
-        next.set(change.path, { ...diffFromContents(change.before, change.after), created: change.created });
+        diffs.set(change.path, { ...diffFromContents(change.before, change.after), created: change.created });
       }
-      setDiffs(next);
+      setKept({ run, read, diffs });
     }).catch(() => {});
     return () => { live = false; };
     // The loader is a fresh closure every render; the run is what identifies the data.
-  }, [completion.runId, completion.completedAt, completion.files.length, version, !load]);
-  return diffs;
+  }, [read, fresh, !load]);
+  // Never another run's counts; this run's own stay up while newer ones load.
+  return kept?.run === run ? kept.diffs : null;
 }
 
 /** The hunks of one file, drawn by the one diff renderer — the same tints,

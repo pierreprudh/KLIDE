@@ -108,6 +108,8 @@ export function GithubWatchCard({ cached, read, onRead, running, stopped, restor
         {watch?.prNumber && watch.localRepo === watch.repo && <button className="github-observer-action" onClick={() => openGitPr(watch.cwd, watch.prNumber!)} aria-label="Open in Git panel">Open in Git panel<span className="github-observer-arrow" aria-hidden="true">↗</span></button>}
       </div>
   </section></div>;
+  // Both on purpose: the card marks where in the conversation the watch began,
+  // the row keeps its status in view once that has scrolled away.
   return <>
     {card}
     {sidebar && createPortal(section, sidebar)}
