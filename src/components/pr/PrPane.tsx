@@ -305,15 +305,18 @@ function useFind(open: boolean, ready: boolean, card: RefObject<HTMLDivElement |
     const key = (e: KeyboardEvent) => {
       const { bar, scroller, ready } = now.current;
       if (!here || !ready) return;
-      const typing = (e.target as HTMLElement).closest?.("textarea");
-      if (e.key === "Escape" && !typing ? bar.dismiss() : (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
-        e.preventDefault();
-        e.stopPropagation();
-        if (e.key === "Escape") return;
-        // Closing the bar leaves the keys with the page it was opened on.
-        if (!pane()?.contains(document.activeElement)) scroller.current?.focus({ preventScroll: true });
-        bar.find();
+      const take = () => { e.preventDefault(); e.stopPropagation(); };
+      if (e.key === "Escape") {
+        // With the bar closed, Esc stays the menu's, the comment's or the wide pane's.
+        const typing = (e.target as HTMLElement).closest?.("textarea");
+        if (!typing && bar.dismiss()) take();
+        return;
       }
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
+      take();
+      // Closing the bar leaves the keys with the page it was opened on.
+      if (!pane()?.contains(document.activeElement)) scroller.current?.focus({ preventScroll: true });
+      bar.find();
     };
     window.addEventListener("pointerdown", moved, true);
     window.addEventListener("focusin", moved, true);

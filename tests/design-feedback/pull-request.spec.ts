@@ -138,3 +138,21 @@ test("⌘F belongs to the side last clicked", async ({ page }) => {
   await page.keyboard.press("ControlOrMeta+f");
   await expect(find(page)).toBeFocused();
 });
+
+test("Esc closes the find bar first, then the menu or the wide pane as before", async ({ page }) => {
+  await start(page, "pr=open");
+  await pane(page).getByRole("button", { name: "More" }).click();
+  await expect(page.getByRole("menuitem", { name: "Copy Link" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menuitem", { name: "Copy Link" })).toHaveCount(0);
+  await pane(page).getByRole("button", { name: "Expand" }).click();
+  const back = pane(page).getByRole("button", { name: "Back beside the conversation" });
+  await expect(back).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(find(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(find(page)).toHaveCount(0);
+  await expect(back).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(pane(page).getByRole("button", { name: "Expand" })).toBeVisible();
+});
