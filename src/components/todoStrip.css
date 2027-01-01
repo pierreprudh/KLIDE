@@ -26,28 +26,23 @@
 .klide-todo-island[data-ping="true"] {
   scale: 1.028;
 }
-/* The figures at a row's end give their place to its control: the count to the
-   × that hides the plan, a step's time to its chevron. Two things, one slot, so
-   every figure in the column ends on the same edge. */
+/* The figures at a row's end give their place to its chevron: the count to the
+   plan's, a step's time to its own. Two things, one slot, so every figure in
+   the column ends on the same edge. */
 .klide-todo-end { display: grid; align-items: center; justify-items: end; }
 .klide-todo-end > * { grid-area: 1 / 1; }
-.klide-todo-end > button { margin-right: -3px; opacity: 0; }
-.klide-todo-end > button,
+.klide-todo-fold { margin-right: -3px; opacity: 0; }
+.klide-todo-fold,
 .klide-todo-rest { transition: opacity var(--motion-med) var(--ease-out), color var(--motion-fast) var(--ease-out); }
-.klide-todo-end > button:hover { color: var(--fg-strong) !important; }
-.klide-todo-strip > [role="button"]:hover .klide-todo-end > button,
-.klide-todo-strip > [role="button"]:focus-visible .klide-todo-end > button,
-.klide-todo-end > button:focus-visible { opacity: 1; }
-.klide-todo-strip > [role="button"]:hover .klide-todo-rest,
-.klide-todo-strip > [role="button"]:focus-visible .klide-todo-rest,
-.klide-todo-rest:has(+ button:focus-visible),
+.klide-todo-strip > [role="button"]:is(:hover, :focus-visible) .klide-todo-fold { opacity: 1; }
+.klide-todo-strip > [role="button"]:is(:hover, :focus-visible) .klide-todo-rest,
 .klide-todo-row-head:hover .klide-todo-rest,
 .klide-todo-row-head:focus-visible .klide-todo-rest,
 .klide-todo-row[data-open="1"] .klide-todo-rest { opacity: 0; }
 @media (hover: none) {
   .klide-todo-end { grid-auto-flow: column; column-gap: 8px; }
   .klide-todo-end > * { grid-area: auto; }
-  .klide-todo-end > button { opacity: 1; }
+  .klide-todo-fold { opacity: 1; }
 }
 
 /* The plan's validation: once every step has closed, the header check pops
@@ -213,7 +208,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .klide-todo-island,
-  .klide-todo-end > button,
+  .klide-todo-fold,
   .klide-todo-rest,
   .klide-todo-completed {
     animation: none;

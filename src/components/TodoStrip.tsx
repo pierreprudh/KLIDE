@@ -205,9 +205,6 @@ const MARK = 16;
 // stop at the same x as the header count — one right edge for the whole strip.
 const ICON = 18;
 const RIGHT_GAP = 12;
-// How long each exit plays before the other takes the corner (todoStrip.css).
-const CARD_EXIT_MS = 220;
-const MARK_EXIT_MS = 140;
 // Opening is sequenced: the column slides over first, the card rises into the
 // space once it is mostly there, and the rows follow the card. These are the
 // island's head start over its own rows and the rows' over each other.
@@ -224,7 +221,7 @@ const ICON_COLUMN: Record<TodoStripVariant, number> = { dock: ICON * 2 + 2, isla
 export type TodoStripVariant = "dock" | "island";
 
 /** How much of the column the strip is asking for. */
-export type TodoStripSlot = "card" | "mark" | "none";
+export type TodoStripSlot = "card" | "none";
 
 /** The island's width. Focus centres the conversation in the space to its
  *  left while the island is up (AiPanel), so the two never overlap. */
@@ -603,8 +600,6 @@ export function TodoStrip({
   variant = "dock",
   onDockHeightChange,
   onPresenceChange,
-  folded = false,
-  onUnfold,
 }: {
   workspaceRoot: string | null;
   conversationId: string;
@@ -615,18 +610,8 @@ export function TodoStrip({
    *  no run the first open step is just the next step: no arc, no count. */
   running?: boolean;
   onDockHeightChange?: (height: number) => void;
-  /** What the strip occupies in the column, which is not the same question as
-   *  whether it is on screen: a dismissed plan still leaves its reopen mark
-   *  there. Focus makes room for a card, a sliver of room for a mark, and none
-   *  for nothing — and its own close control only appears when there is a card
-   *  to close. */
+  /** Whether there is a plan on screen, so Focus makes room for it. */
   onPresenceChange?: (slot: TodoStripSlot) => void;
-  /** The column around it is closed: the plan shows as its mark and nothing
-   *  else, so the corner in the main view is icons rather than windows.
-   *  Clicking the mark reopens the column (`onUnfold`), which is a different
-   *  act from un-hiding a plan the reader dismissed on its own. */
-  folded?: boolean;
-  onUnfold?: () => void;
 }) {
   // The island opens on its steps: the column exists to be watched, and a
   // header alone says less than the plan it stands for. The dock still starts
@@ -649,22 +634,6 @@ export function TodoStrip({
   // gesture when the branch pings it. Held exactly as long as the CSS takes to
   // reach full size, then released so the same curve carries it back.
   const [ping, setPing] = useState(false);
-  // The island and its folded mark trade places with a handoff, not a swap:
-  // whichever is on screen fades toward the corner first, then the other
-  // grows out of it. `leaving` names the one on its way out while its exit
-  // plays; the state that decides which is mounted flips when it has gone.
-  const [leaving, setLeaving] = useState<"card" | "mark" | null>(null);
-  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (leaveTimer.current) clearTimeout(leaveTimer.current); }, []);
-  function afterExit(fn: () => void, ms: number) {
-    if (leaveTimer.current) clearTimeout(leaveTimer.current);
-    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    leaveTimer.current = setTimeout(() => {
-      leaveTimer.current = null;
-      fn();
-    }, reduced ? 0 : ms);
-  }
-
   useEffect(() => {
     // Drop the previous conversation's list right away so it never flashes
     // under a freshly-started one before the new file loads.
@@ -721,30 +690,17 @@ export function TodoStrip({
   // shape — so ticking items off never resurrects a plan you dismissed, while
   // a genuinely new plan does come back.
   function hidePlan() {
-    if (variant !== "island") {
-      rememberPlanHidden(workspaceRoot, conversationId, shownSignature);
-      setDismissed(true);
-      return;
-    }
-    setLeaving("card");
-    afterExit(() => {
-      rememberPlanHidden(workspaceRoot, conversationId, shownSignature);
-      setDismissed(true);
-      setLeaving(null);
-    }, CARD_EXIT_MS);
+    rememberPlanHidden(workspaceRoot, conversationId, shownSignature);
+    setDismissed(true);
   }
 
-  // The island's way back. Hiding the plan gives the canvas back to the
-  // conversation, but the plan keeps moving, so a small mark stays in the
-  // corner — the icon and the count — and brings the card back on click.
-  function showPlan() {
-    setLeaving("mark");
-    afterExit(() => {
-      forgetPlanHidden(workspaceRoot, conversationId);
-      setDismissed(false);
-      setOpen(true);
-      setLeaving(null);
-    }, MARK_EXIT_MS);
+  // The island folds to its title row instead, and is remembered the same way.
+  function toggleOpen() {
+    if (variant === "island") {
+      if (open) rememberPlanHidden(workspaceRoot, conversationId, shownSignature);
+      else forgetPlanHidden(workspaceRoot, conversationId);
+    }
+    setOpen(!open);
   }
 
   // A finished plan folds in the dock, where the card sits over the
@@ -771,26 +727,16 @@ export function TodoStrip({
     // Restore a prior hide — the signature comparison handles staleness
     // (a different plan → show again).
     if (planWasHidden(workspaceRoot, conversationId, shownSignature)) {
-      setDismissed(true);
+      if (variant === "island") setOpen(false);
+      else setDismissed(true);
     }
-  }, [workspaceRoot, conversationId, shownSignature]);
+  }, [workspaceRoot, conversationId, shownSignature, variant]);
 
   // An empty list means there is nothing to show, even when the store still
   // holds the events that emptied it — otherwise clearing the plan leaves a
   // ghost card with a goal header and no rows, holding the composer up.
   const visible = !dismissed && total > 0;
-  // The mark stands in for the plan in two cases: the reader dismissed it, or
-  // the column around it is folded. Either way it takes room in the corner
-  // without being a window, which is exactly the distinction the column needs.
-  const slot: TodoStripSlot = variant !== "island" ? (visible ? "card" : "none")
-    : folded && total > 0 && !dismissed ? "mark"
-      : visible ? "card"
-        : dismissed && total > 0 ? "mark"
-          : "none";
-  // Sequenced both ways. Opening: the column slides over first and the card
-  // rises into the space (its entrance waits ISLAND_ENTER_DELAY_MS). Closing:
-  // the card leaves first, and only then — when `dismissed` flips — does the
-  // column slide back while the mark takes the corner.
+  const slot: TodoStripSlot = visible ? "card" : "none";
   useEffect(() => {
     onPresenceChange?.(slot);
   }, [slot, onPresenceChange]);
@@ -801,8 +747,10 @@ export function TodoStrip({
   // click would clip its last lines under the list's edge.
   useLayoutEffect(() => {
     if (!listInner) return;
-    setContentHeight(listInner.offsetHeight);
-    const observer = new ResizeObserver(() => setContentHeight(listInner.offsetHeight));
+    // Hidden with its panel it measures nothing: keep the last real height.
+    const measure = () => { if (listInner.offsetHeight) setContentHeight(listInner.offsetHeight); };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(listInner);
     return () => observer.disconnect();
   }, [listInner, items, open, openRow]);
@@ -826,43 +774,10 @@ export function TodoStrip({
     return () => observer.disconnect();
   }, [visible, open, total, onDockHeightChange, variant]);
 
-  // A plan the reader dismissed stays dismissed: the column closing is not a
-  // reason to bring it back as a mark.
-  if (folded && island && total > 0 && !dismissed) {
-    return (
-      <div className="klide-island-mark" style={{ pointerEvents: "none" }}>
-        <button
-          type="button"
-          className="klide-result-mark"
-          onClick={onUnfold}
-          aria-label={`Open the side panel — plan, ${done} of ${total} steps done`}
-          title={`Plan, ${done} of ${total} steps done`}
-        >
-          <PlanIcon size={16} />
-        </button>
-      </div>
-    );
-  }
-
-  if (!visible) {
-    if (variant !== "island" || dismissed === false || total === 0) return null;
-    return (
-      <div className="klide-island-mark" data-leaving={leaving === "mark" ? "true" : undefined} style={{ pointerEvents: "none" }}>
-        <button
-          type="button"
-          className="klide-result-mark"
-          onClick={showPlan}
-          aria-label={`Show the plan, ${done} of ${total} steps done`}
-          title={`Plan, ${done} of ${total} steps done`}
-        >
-          <PlanIcon size={16} />
-        </button>
-      </div>
-    );
-  }
+  if (!visible) return null;
 
   return (
-    <div ref={dockRef} className={island ? "klide-todo-island klide-island-card" : undefined} data-ping={ping ? "true" : undefined} data-leaving={island && leaving === "card" ? "true" : undefined} style={island ? islandWrap : dockWrap}>
+    <div ref={dockRef} className={island ? "klide-todo-island klide-island-card" : undefined} data-ping={ping ? "true" : undefined} style={island ? islandWrap : dockWrap}>
       <section
         className={island ? "klide-todo-strip klide-island-surface" : "klide-todo-strip"}
         aria-label="Agent todo progress"
@@ -886,11 +801,11 @@ export function TodoStrip({
           tabIndex={0}
           aria-expanded={open}
           aria-label={open ? "Collapse agent todo panel" : "Expand agent todo panel"}
-          onClick={() => setOpen((was) => !was)}
+          onClick={toggleOpen}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              setOpen((was) => !was);
+              toggleOpen();
             }
           }}
           style={{
@@ -931,12 +846,10 @@ export function TodoStrip({
           </span>
           <span className={island ? "klide-todo-end" : undefined} style={island ? undefined : { display: "flex", alignItems: "center", gap: 2 }}>
             {island && <span className="klide-todo-rest klide-sheet-figure">{allDone ? "Completed" : `${done} of ${total}`}</span>}
-            {!island && (
-              <span style={{ width: ICON, height: ICON, display: "grid", placeItems: "center", color: "var(--fg-dim)" }}>
-                <ChevronIcon open={open} />
-              </span>
-            )}
-            <button
+            <span className={island ? "klide-todo-fold" : undefined} style={{ width: ICON, height: ICON, display: "grid", placeItems: "center", color: "var(--fg-dim)" }}>
+              <ChevronIcon open={open} />
+            </span>
+            {!island && <button
               onClick={(e) => { e.stopPropagation(); hidePlan(); }}
               aria-label="Hide this plan"
               style={{
@@ -951,7 +864,7 @@ export function TodoStrip({
               }}
             >
               <CloseIcon />
-            </button>
+            </button>}
           </span>
         </div>
 
@@ -965,7 +878,7 @@ export function TodoStrip({
             position: "relative",
             overflowY: "auto",
             marginLeft: island ? 0 : -3,
-            height: open ? listHeight : 0,
+            height: open ? (contentHeight ? listHeight : "auto") : 0,
             opacity: open ? 1 : 0,
           }}
         >

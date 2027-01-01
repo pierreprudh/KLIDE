@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // The Focus conversation's side panel: one button in its corner, one sheet beside the text or over it.
-const CARDS = ".klide-island-column .klide-island-card";
+const CARDS = ".klide-island-column .klide-island-card:visible";
 const close = (page: Page) => page.getByRole("button", { name: "Close the side panel" }), open = (page: Page) => page.getByRole("button", { name: "Open the side panel" });
 
 async function openCorner(page: Page, width = 1440) {
@@ -23,6 +23,19 @@ test("the plan comes back with its steps, not as an empty header", async ({ page
     await open(page).click();
     await expect.poll(() => plan.evaluate(el => Math.round(el.getBoundingClientRect().height)), { timeout: 700 }).toBe(Math.round(height));
   }
+});
+
+test("a folded plan keeps its title row, and stays folded", async ({ page }) => {
+  await openCorner(page);
+  const plan = page.getByRole("button", { name: "Collapse agent todo panel" });
+  await plan.click();
+  const folded = page.getByRole("button", { name: "Expand agent todo panel" });
+  await expect(folded).toContainText("3 of 4");
+  await close(page).click();
+  await open(page).click();
+  await expect(folded).toBeVisible();
+  await folded.click();
+  await expect(plan).toBeVisible();
 });
 
 const text = (page: Page) => page.evaluate(() => {

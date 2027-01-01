@@ -17,11 +17,9 @@ type Props = {
   visuals: readonly VisualBlockRef[];
   /** Which answer these came from; a new one re-opens the window. */
   sourceKey: string;
-  folded: boolean;
-  onUnfold: () => void;
 };
 
-export function VisualIsland({ visuals, sourceKey, folded, onUnfold }: Props) {
+export function VisualIsland({ visuals, sourceKey }: Props) {
   const id = useId();
   // A drawing arriving is the reason the window exists, so it opens on
   // arrival; the reader's fold outlives re-renders of the same answer.
@@ -35,18 +33,6 @@ export function VisualIsland({ visuals, sourceKey, folded, onUnfold }: Props) {
   const title = visuals.length === 1 ? (pages === 1 ? "Page" : "Diagram") : "Visuals";
   const spoken = visuals.length === 1 ? title.toLowerCase() : `${visuals.length} visuals`;
   const count = visuals.length > 1 ? String(visuals.length) : null;
-  const mark = <DiagramIcon size={15} />;
-
-  if (folded) {
-    return (
-      <div className="klide-result-entry klide-island-mark" data-variant="island" data-folded="1">
-        <button type="button" className="klide-result-mark" onClick={onUnfold}
-          aria-label={`Open the side panel — ${spoken}`} title={visuals.length === 1 ? title : `${visuals.length} visuals`}>
-          {mark}
-        </button>
-      </div>
-    );
-  }
 
   return (
     <div className="klide-result-entry klide-island-card" data-variant="island" data-kind="visual" data-open={open ? "1" : undefined}>
@@ -61,7 +47,7 @@ export function VisualIsland({ visuals, sourceKey, folded, onUnfold }: Props) {
             event.preventDefault();
             setOpen(!open);
           }}>
-          {mark}
+          <DiagramIcon size={15} />
           <span className="klide-result-island-title">{title}</span>
           {/* One slot at the row's end holds both: the count at rest, the
               chevron once the row is hovered or the window is open. They

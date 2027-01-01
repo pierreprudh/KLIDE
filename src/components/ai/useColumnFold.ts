@@ -1,27 +1,18 @@
 import { useEffect, useState } from "react";
 
-/** How long each side plays its exit before the other takes the corner.
- *  The curves are in islandColumn.css. */
-export const CARDS_OUT_MS = 180;
-export const MARKS_OUT_MS = 0;
+/** How long the panel plays its exit before it is gone (islandColumn.css). */
+export const PANEL_OUT_MS = 180;
 
-export type ColumnFold = {
-  /** What the column renders: marks when true, cards when false. */
-  folded: boolean;
-  /** Who is on the way out, while the exit plays. */
-  leaving?: "cards" | "marks";
-};
-
-/** The column's cards and marks trade places with a handoff, not a swap.
- *  `hidden` is what the reader asked for; `folded` follows once the exit has
+/** `hidden` is what the reader asked for; `folded` follows once the exit has
  *  played. Asking again mid-exit turns it around. */
-export function useColumnFold(hidden: boolean): ColumnFold {
-  const [folded, setFolded] = useState(hidden);
+export function useColumnFold(hidden: boolean): { folded: boolean; leaving: boolean } {
+  const [gone, setGone] = useState(hidden);
+  if (!hidden && gone) setGone(false);
   useEffect(() => {
-    if (hidden === folded) return;
+    if (!hidden || gone) return;
     const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = setTimeout(() => setFolded(hidden), still ? 0 : hidden ? CARDS_OUT_MS : MARKS_OUT_MS);
+    const timer = setTimeout(() => setGone(true), still ? 0 : PANEL_OUT_MS);
     return () => clearTimeout(timer);
-  }, [hidden, folded]);
-  return { folded, leaving: hidden === folded ? undefined : hidden ? "cards" : "marks" };
+  }, [hidden, gone]);
+  return { folded: hidden && gone, leaving: hidden && !gone };
 }

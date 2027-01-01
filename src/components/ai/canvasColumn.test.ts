@@ -16,7 +16,7 @@ describe("canvas column geometry", () => {
     expect(open.cardsUp).toBe(true);
     expect(open.inset).toBe(COLUMN_MAX + 36);
     const folded = columnGeometry({ ...roomy, observerUp: true, hidden: true });
-    expect(folded.planFolded).toBe(true);
+    expect(folded.inset).toBe(0);
     expect(columnGeometry({ ...roomy, observerUp: false }).inset).toBe(0);
   });
 
@@ -57,31 +57,21 @@ describe("canvas column geometry", () => {
     expect(g.inset).toBe(COLUMN_MAX + 36);
   });
 
-  it("asks for nothing once the plan is folded away", () => {
-    const g = columnGeometry({ ...roomy, planSlot: "mark" });
+  it("gives the canvas back when the reader closes the column on cards", () => {
+    const g = columnGeometry({ ...roomy, planSlot: "card", resultUp: true, hidden: true });
     expect(g.cardsUp).toBe(false);
     expect(g.inset).toBe(0);
   });
 
-  it("gives the canvas back when the reader closes the column on cards", () => {
-    const g = columnGeometry({ ...roomy, planSlot: "card", resultUp: true, hidden: true });
-    expect(g.cardsUp).toBe(false);
-    expect(g.planFolded).toBe(true);
-  });
-
-  // "On sidepanel open, each should be full width and when closed only icons."
-  // The switch is the column's state, not each card's: a result on its own
-  // opens the column as a window, and closing the column puts it away.
   it("gives a result the column's width while the column is open", () => {
     const g = columnGeometry({ ...roomy, resultUp: true });
     expect(g.cardsUp).toBe(true);
     expect(g.inset).toBe(COLUMN_MAX + 36);
-    expect(g.planFolded).toBe(false);
   });
   it("puts a result away when the column is closed", () => {
     const g = columnGeometry({ ...roomy, resultUp: true, hidden: true });
     expect(g.cardsUp).toBe(false);
-    expect(g.planFolded).toBe(true);
+    expect(g.inset).toBe(0);
   });
   it("asks for nothing when a closed column is empty", () => {
     expect(columnGeometry({ ...roomy, hidden: true }).inset).toBe(0);

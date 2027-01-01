@@ -20,22 +20,6 @@
 .klide-result-island-header { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-bottom: var(--hairline); color: var(--fg-strong); }
 /* Attention rides the mark's colour rather than a dot beside it. */
 .klide-result-island-header[data-attention="1"] .klide-result-island-title { color: var(--warning); }
-/* A closed column is icons only, so the entry becomes the same pill the plan
-   folds to: right-aligned, shrink to its mark and count, same glass and
-   hairline. Open, every entry in the column is a full-width window instead —
-   that switch is the column's state, not the card's. */
-.klide-result-entry[data-variant="island"][data-folded="1"] { display: flex; justify-content: flex-end; }
-.klide-result-mark { appearance: none; pointer-events: auto; display: inline-flex; align-self: flex-end; align-items: center; justify-content: center; gap: 7px; box-sizing: border-box; min-width: 36px; height: 30px; padding: 0 9px; border-radius: var(--radius-lg); border: var(--hairline-composer); background: var(--composer-glass); backdrop-filter: var(--composer-blur); -webkit-backdrop-filter: var(--composer-blur); color: var(--fg-subtle); font: inherit; font-size: 11px; cursor: default; transition: color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out); }
-.klide-result-mark:hover { color: var(--fg-strong); border-color: var(--border-strong); }
-.klide-result-mark:focus-visible { outline: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
-.klide-result-mark .klide-result-meta { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-/* The documents' marks as a stack: each mark after the first sits over the
-   edge of the one before, the way a row of faces is drawn. The marks are the
-   whole of it — no disc, no ring, no surface behind them: a white square
-   around each logo was a container, and the pill already is one. */
-.klide-result-app-stack { display: inline-flex; align-items: center; flex-shrink: 0; }
-.klide-result-app-disc { display: inline-grid; place-items: center; width: 16px; height: 16px; }
-.klide-result-app-disc + .klide-result-app-disc { margin-left: -5px; }
 .klide-result-island-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; font-weight: 600; }
 .klide-result-island-spacer { flex: 1; }
 /* The count sits at the far end, the way the plan's does. */

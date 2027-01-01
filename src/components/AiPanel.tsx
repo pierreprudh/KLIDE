@@ -146,7 +146,7 @@ import { ConnectorsMenu } from "./lazySurfaces";
 import { formatClock, formatDayStamp } from "../time";
 import { stampBefore } from "./ai/turnStamps";
 import { WorkingRow } from "./ai/WorkingRow";
-import { AttachIcon, CloseIcon, CompactIcon, CopyIcon, ExpandIcon, MemoryIcon, MissionWorkflowIcon, SparkleIcon, VibeThinkingIcon } from "../icons";
+import { AttachIcon, CloseIcon, CompactIcon, CopyIcon, ExpandIcon, MemoryIcon, SparkleIcon, VibeThinkingIcon } from "../icons";
 import { FileTypeIcon } from "./fileMarks";
 import { DelegateLoginModal, DelegateTerminalSurface, MoveToMachine, RemoteRunChanges } from "./lazySurfaces";
 import { createListenerScope, listen } from "../tauriEvents";
@@ -3732,7 +3732,6 @@ export function AiPanel({
   if (columnFold.folded || !columnOver) wasOver.current = columnOver;
   const columnRef = useRef<HTMLDivElement>(null);
   const sidePanelShown = columnOver ? popUp : !sidePanelHidden;
-  const openSidePanel = () => columnOver ? setPopUp(true) : setSidePanelHidden(false);
   const toggleSidePanel = () => columnOver ? setPopUp(open => !open) : setSidePanelHidden(hidden => !hidden);
   usePopUpDismiss(columnRef, variant === "focus" && columnOver && popUp, () => setPopUp(false));
 
@@ -5215,7 +5214,7 @@ export function AiPanel({
         </div>}
         <ConversationObservers key={currentId} runId={currentId} msgs={msgs} messageRoot={scrollRef.current}
           onGithubPresence={onGithubPresence}
-          sidebar={variant === "focus" ? { target: observerSidebarTarget, folded: column.planFolded, onUnfold: openSidePanel } : undefined}
+          sidebar={variant === "focus" ? observerSidebarTarget : undefined}
           onFollowup={() => {
           if (runView.processing || runView.following) return false;
           controller.attach({ conversationId: currentId, provider });
@@ -5411,8 +5410,8 @@ export function AiPanel({
           ref={columnRef}
           className="klide-island-column"
           data-over={wasOver.current || undefined}
-          data-folding={columnFold.leaving}
-          data-folded={column.planFolded || undefined}
+          data-folding={columnFold.leaving || undefined}
+          data-folded={columnFold.folded || undefined}
           style={{
             position: "absolute",
             top: 42,
@@ -5434,35 +5433,24 @@ export function AiPanel({
             goal={msgs.find((m) => m.role === "user")?.content.trim() || undefined}
             running={streaming}
             variant="island"
-            folded={column.planFolded}
-            onUnfold={openSidePanel}
             onDockHeightChange={setTodoDockHeight}
             onPresenceChange={setPlanSlot}
           />
           )}
-          {missionPresent && <div className={column.planFolded ? "klide-island-mark" : "klide-island-card"} style={{ pointerEvents: "auto", flexShrink: 0 }}>
-            {column.planFolded
-              ? <button type="button" className="klide-result-mark" aria-label="Show Mission" title="Mission" onClick={openSidePanel}><MissionWorkflowIcon size={16} /></button>
-              : <MissionLibrary workspaceRoot={workspaceRoot ?? null} coordinatorRunId={currentId} onOpenRun={onOpenRunInMissionControl} />}
+          {missionPresent && !columnFold.folded && <div className="klide-island-card klide-island-surface" style={{ pointerEvents: "auto", flexShrink: 0 }}>
+            <MissionLibrary workspaceRoot={workspaceRoot ?? null} coordinatorRunId={currentId} onOpenRun={onOpenRunInMissionControl} />
           </div>}
-          {/* The result lives in the corner whether the column is open or
-              folded — "a document or review should stay in icons" — and its
-              own resting state is that icon. The card draws that mark itself
-              when the column is folded; a second pill here drew the same
-              result twice. */}
           <div ref={setObserverSidebarTarget} className="github-observer-sidebar-slot" />
           {latestCompletion && (
             <CompletionCard
               variant="island"
               onOpenDesign={workspaceRoot ? openDesign : undefined}
-              folded={column.planFolded}
-              onUnfold={openSidePanel}
               completion={latestCompletion}
               disabled={streaming}
               onReview={!remoteMachine && onReviewChanges ? (path) => onReviewChanges({ runId: latestCompletion.runId, title: "Run changes", path }) : undefined}
               onOpenArtifact={!remoteMachine && onOpenArtifact ? (path) => onOpenArtifact({ runId: latestCompletion.runId, path, documents: documentSet(latestCompletion) }) : undefined}
               onPreviewArtifact={remoteMachine ? undefined : onPreviewArtifact}
-              loadChanges={listCheckpoints}
+              loadChanges={columnFold.folded ? undefined : listCheckpoints}
               revert={completionRevert(latestCompletion)}
               checkpointsVersion={checkpointsVersion}
             />
@@ -5471,8 +5459,6 @@ export function AiPanel({
             <VisualIsland
               visuals={latestVisuals.visuals}
               sourceKey={latestVisuals.sourceKey}
-              folded={column.planFolded}
-              onUnfold={openSidePanel}
             />
           )}
         </div>

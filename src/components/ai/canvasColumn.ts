@@ -1,13 +1,6 @@
-// The Focus canvas' right-hand column, as a rule rather than a render.
-//
-// Several things can sit there — the plan, a run's result, the visuals the
-// latest answer drew — and each can be a *card* (a window) or a *mark* (the pill a
-// folded one leaves behind). Mixing those two up is what put a close button in
-// an empty corner and let a folded plan's mark sit over the prose: the column
-// knew whether the plan was "visible", which answers neither question.
-//
-// So the geometry is decided here, in one place, from what each slot is
-// actually showing.
+// The Focus canvas' right-hand column, as a rule rather than a render: what the
+// plan, a Mission, GitHub, a result and the latest drawings take from the
+// conversation, decided in one place from what each has to show.
 
 import type { TodoStripSlot } from "../TodoStrip";
 
@@ -31,9 +24,7 @@ export const CONTROL_BAND = 28;
 export type ColumnInput = {
   /** What the plan is showing (TodoStrip reports it). */
   planSlot: TodoStripSlot;
-  /** Whether a reviewable result the reader has not dismissed exists. What it
-   *  *looks* like is the column's business, not its own: open, every entry is
-   *  a full-width window; closed, every entry is its mark. */
+  /** Whether a reviewable result exists. */
   resultUp: boolean;
   /** The latest answer drew something — a diagram, a page — shown here again
    *  beside the prose that holds it. Absent in older callers: nothing drawn.
@@ -64,8 +55,6 @@ export type ColumnGeometry = {
   band: boolean;
   /** What the conversation gives up on its right. */
   inset: number;
-  /** Whether the entries render folded to their marks (plan and result alike). */
-  planFolded: boolean;
 };
 
 /** Whether the canvas is wide enough for the visuals to be shown again in the
@@ -84,18 +73,13 @@ export function fitsColumn(canvasWidth: number): boolean {
 }
 
 export function columnGeometry({ planSlot, resultUp, visualUp = false, observerUp = false, missionUp = false, controls = 0, over = false, hidden, canvasWidth }: ColumnInput): ColumnGeometry {
-  const closed = hidden;
   const maxWidth = missionUp && planSlot === "none" && !resultUp && !visualUp && !observerUp ? 280 : COLUMN_MAX;
   const width = canvasWidth === 0
     ? maxWidth
     : over ? Math.min(maxWidth, canvasWidth - 24)
     : Math.max(COLUMN_MIN, Math.min(maxWidth, canvasWidth - PROSE_MIN - COLUMN_MARGINS));
 
-  // Open, every entry in the column is a full-width window; closed, every one
-  // is its mark. So the column is "open" whenever it holds anything the reader
-  // has not folded away, and the corner keeps the marks either way — a
-  // finished run never vanishes from the top right.
-  const cardsUp = !closed && (planSlot === "card" || resultUp || visualUp || observerUp || missionUp);
+  const cardsUp = !hidden && (planSlot === "card" || resultUp || visualUp || observerUp || missionUp);
   const beside = cardsUp && !over;
   const lane = beside || controls === 0 ? 0 : controls * CONTROL + CONTROL_ROOM;
 
@@ -105,6 +89,5 @@ export function columnGeometry({ planSlot, resultUp, visualUp = false, observerU
     lane,
     band: lane > 0 && canvasWidth > 0 && canvasWidth < PROSE_WIDTH + 2 * lane,
     inset: beside ? width + COLUMN_MARGINS : 0,
-    planFolded: closed,
   };
 }

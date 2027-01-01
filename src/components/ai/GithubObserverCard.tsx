@@ -12,7 +12,8 @@ import { readObserverCards, saveObserverCard } from "../../agent/observerCards";
 
 /** Polls only while mounted. The native observer still owns the completion
  * notification, including when the user navigates away from this conversation. */
-export type ObserverSidebar = { target: HTMLElement | null; folded: boolean; onUnfold: () => void };
+/** The side panel's slot, where a watch is shown again as one row. */
+export type ObserverSidebar = HTMLElement | null;
 
 export function GithubObserverCard({ observer, runId, onStop, sidebar }: { observer: Observer; runId: string; onStop: () => void; sidebar?: ObserverSidebar }) {
   return <GithubWatchCard
@@ -109,9 +110,6 @@ export function GithubWatchCard({ cached, read, onRead, running, stopped, restor
   </section></div>;
   return <>
     {card}
-    {sidebar?.target && createPortal(sidebar.folded
-      ? <button type="button" className="klide-result-mark klide-island-mark" onClick={sidebar.onUnfold}
-          aria-label={`Show GitHub watcher — ${label}`} title={label}><LinkMark site="github" size={16} /></button>
-      : section, sidebar.target)}
+    {sidebar && createPortal(section, sidebar)}
   </>;
 }

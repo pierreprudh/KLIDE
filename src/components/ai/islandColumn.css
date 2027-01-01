@@ -41,7 +41,6 @@
   border-top: var(--hairline-soft);
   pointer-events: none;
 }
-.klide-island-column .github-observer-sidebar-slot { gap: 0; }
 
 /* A section's name, and what it counts at the far end. */
 .klide-island-column .klide-result-island .klide-result-island-header,
@@ -122,7 +121,7 @@
 /* Under the side question's band, when there is one. */
 .klide-btw-bar ~ :is(.klide-side-tools, .klide-island-column) { margin-top: 40px; }
 /* A failed check waits behind a closed panel: its button says so. */
-.klide-focus-ai-surface:has(.klide-island-column .klide-result-mark[data-attention="1"]) [data-side-panel-toggle] { color: var(--warning); }
+.klide-focus-ai-surface:has(.klide-island-column .klide-result-island-header[data-attention="1"]) [data-side-panel-toggle][aria-expanded="false"] { color: var(--warning); }
 
 /* Folded, the panel is only its button. */
 .klide-island-column[data-folded] { display: none !important; }
@@ -135,13 +134,12 @@
   animation: klide-island-card-in 320ms var(--ease-soft) 90ms backwards;
 }
 .klide-island-column[data-over] { animation: klide-island-card-in 200ms var(--ease-soft); }
-.klide-island-column[data-folding="cards"] {
+.klide-island-column[data-folding] {
   opacity: 0;
   transform: translateY(-6px) scale(0.97);
   transition: opacity 130ms var(--ease-out), transform 160ms var(--ease-soft);
 }
 .klide-island-card { animation: klide-sheet-section-in 240ms var(--ease-out); }
-.klide-island-card[data-leaving="true"] { opacity: 0; transition: opacity 150ms var(--ease-out); pointer-events: none; }
 @keyframes klide-island-card-in {
   from { opacity: 0; transform: translateY(-6px) scale(0.97); }
 }

@@ -11979,7 +11979,7 @@ button.klide-code-card-body:hover {
 .github-observer-container { container-type:inline-size; width:100%; min-width:0; }
 .github-observer { display:grid; grid-template-columns:max-content minmax(0,1fr) max-content; align-items:center; gap:20px; padding:18px 22px; margin:10px auto; border:var(--hairline); border-radius:var(--radius-xl); background:var(--bg-elevated); width:92%; max-width:760px; min-width:0; box-sizing:border-box; }
 .github-observer-identity { display:flex; align-items:center; gap:14px; }
-.github-observer-sidebar-slot { display:flex; flex-direction:column; gap:10px; flex-shrink:0; }
+.github-observer-sidebar-slot { display:flex; flex-direction:column; flex-shrink:0; }
 .github-observer-sidebar-slot:empty { display:none; }
 .github-observer-logo { width:38px; height:38px; flex-shrink:0; }
 .github-observer-pr { align-self:center; white-space:nowrap; font-size:15px; line-height:1.2; font-weight:600; letter-spacing:-.01em; color:var(--fg-strong); }
@@ -12025,22 +12025,6 @@ button.klide-code-card-body:hover {
   .github-observer-content { justify-self:start; }
   .github-observer-actions { flex-direction:column; }
 }
-/* In the side panel: the column's own card (ai/islandColumn.css) — a 44px
-   header, a hairline, the check's row, and quiet actions at the foot. The
-   check stands in the logo's column, so the status lines up under "PR #n". */
-.github-observer.github-observer-sidebar { display:block; pointer-events:auto; width:100%; max-width:none; margin:0; padding:0; border:var(--hairline-composer); background:var(--composer-glass); }
-.github-observer-sidebar .github-observer-identity { gap:12px; min-height:44px; padding:0 16px; border-bottom:var(--hairline); }
-.github-observer-sidebar .github-observer-pr { font-size:13px; letter-spacing:0; }
-.github-observer-sidebar .github-observer-content { justify-self:stretch; gap:12px; min-height:30px; padding:6px 16px 0; }
-.github-observer-sidebar .github-observer-indicator { width:16px; height:16px; font-size:11px; }
-.github-observer-sidebar .github-observer-line { flex:1; flex-flow:row wrap; align-items:baseline; gap:2px 8px; line-height:18px; }
-.github-observer-sidebar .github-observer-state { margin-left:auto; }
-.github-observer-sidebar .github-observer-detail { font-size:11px; }
-.github-observer-sidebar .github-observer-actions { flex-direction:row; justify-content:flex-end; gap:16px; padding:2px 16px 10px; }
-.github-observer-sidebar .github-observer-action { font-size:11px; color:var(--fg-dim); }
-.github-observer-sidebar .github-observer-action:hover,
-.github-observer-sidebar .github-observer-action:focus-visible { color:var(--fg-strong); }
-.github-observer-sidebar .github-observer-stop { top:0; left:auto; right:0; margin:0; padding:0; line-height:18px; background:var(--composer-glass); }
 .github-observer-state > :first-child { margin-left:0; }
 /* Claude Code settings card (CliConfigCard): a setting's name brightens
    under the pointer; a changed one stays accent. */
@@ -13182,7 +13166,7 @@ button.klide-connector-card:focus-visible .klide-connector-card-verb,
   transition: none !important;
 }
 
-/* How far down the text stays clear of the folded side panel's icons. */
+/* How far down the text stays clear of the conversation's corner buttons. */
 @property --transcript-band {
   syntax: "<length>";
   inherits: false;
